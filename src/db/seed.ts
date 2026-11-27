@@ -6,6 +6,8 @@ import {
   goals,
   notificationLogs,
   studySessions,
+  subjectItems,
+  subjects,
   tasks,
 } from "./schema";
 import { DAY_MS, planTasksDeterministically } from "@/lib/scheduler";
@@ -20,9 +22,88 @@ export async function seedDemoDataset(options?: { reset?: boolean }) {
     db.delete(fixedBlocks).run();
     db.delete(chatMessages).run();
     db.delete(notificationLogs).run();
+    db.delete(subjectItems).run();
+    db.delete(subjects).run();
   }
 
   const pref = await getOrCreatePreferences();
+
+  // Seed danh sách môn học mẫu nếu chưa có
+  const existingSubjects = db.select().from(subjects).all();
+  if (existingSubjects.length === 0) {
+    const mathId = crypto.randomUUID();
+    const introId = crypto.randomUUID();
+    const progId = crypto.randomUUID();
+
+    db.insert(subjects)
+      .values([
+        {
+          id: mathId,
+          name: "Toán rời rạc",
+          code: "MAT102",
+          lecturer: "Thầy Nguyễn Văn A",
+          room: "C302",
+          credits: 3,
+          color: "#7c3aed",
+          notes: "Lên bảng giải bài tập được +0.5 đến +1 điểm quá trình. Nhớ chụp ảnh bài trên bảng lưu lại để cuối kỳ đối chiếu!",
+          createdAt: new Date(now),
+        },
+        {
+          id: introId,
+          name: "Nhập môn ngành (LHU)",
+          code: "IT101",
+          lecturer: "Giảng viên Khoa CNTT",
+          room: "B204",
+          credits: 3,
+          color: "#2563eb",
+          notes: "Đồ án cuối môn gồm: Sản phẩm AI (30%), Báo cáo PDF (30%), Thuyết trình (20%), Quản lý nhóm (20%).",
+          createdAt: new Date(now),
+        },
+        {
+          id: progId,
+          name: "Lập trình cơ bản",
+          code: "IT102",
+          lecturer: "Cô Trần Thị B",
+          room: "Lab A105",
+          credits: 4,
+          color: "#059669",
+          notes: "Thực hành hàng tuần trên phòng máy, chấm trực tiếp bài lab.",
+          createdAt: new Date(now),
+        },
+      ])
+      .run();
+
+    db.insert(subjectItems)
+      .values([
+        {
+          id: crypto.randomUUID(),
+          subjectId: mathId,
+          category: "bonus_point",
+          title: "Lên bảng chứng minh mệnh đề tương đương",
+          note: "Thầy chấm cộng điểm quá trình buổi thứ 4",
+          aiSummary: "Chứng minh bảng chân trị và luật De Morgan — minh chứng điểm cộng môn Toán rời rạc.",
+          scoreValue: "+1.0",
+          tagsJson: JSON.stringify(["điểm cộng", "lên bảng", "logic", "de morgan"]),
+          imagePath: null,
+          capturedAt: new Date(now - 2 * DAY_MS),
+          createdAt: new Date(now - 2 * DAY_MS),
+        },
+        {
+          id: crypto.randomUUID(),
+          subjectId: introId,
+          category: "resource",
+          title: "Tiêu chí Rubric chấm đồ án CLO 1–4",
+          note: "Nhấn mạnh kiến trúc lai Hybrid AI + Deterministic Scheduler (0% trùng lịch).",
+          aiSummary: "Ghi chú nhanh các đầu mục bắt buộc để đạt điểm tối đa 4 CLO.",
+          scoreValue: null,
+          tagsJson: JSON.stringify(["rubric", "clo", "đồ án"]),
+          imagePath: null,
+          capturedAt: new Date(now - DAY_MS),
+          createdAt: new Date(now - DAY_MS),
+        },
+      ])
+      .run();
+  }
 
   const existingBlocks = db.select().from(fixedBlocks).all();
   let seededBlocks = existingBlocks;

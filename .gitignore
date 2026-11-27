@@ -5,6 +5,7 @@ node_modules/
 
 # Next.js
 .next/
+.next-*/
 out/
 build/
 
@@ -13,10 +14,11 @@ build/
 .env.local
 .env.*.local
 
-# Local SQLite database
+# Local SQLite database & uploaded images
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/uploads/
 
 # Logs & OS
 npm-debug.log*

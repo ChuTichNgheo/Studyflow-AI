@@ -11,7 +11,7 @@
 1. **Kiến trúc lai (Hybrid AI + Deterministic Scheduler):**
    - **AI (LLM)** chỉ làm: hiểu ngôn ngữ tự nhiên, đọc ảnh TKB (Vision), rã mục tiêu (*Backward Planning*), ước lượng thời lượng/ưu tiên, viết thông báo chống trì hoãn.
    - **Thuật toán TypeScript thuần** (`src/lib/scheduler/`) chịu trách nhiệm 100% việc tính khung giờ trống, chia phiên học, đảm bảo **0% trùng lịch**, và tính chính xác tình trạng quá tải (*Overload*). Tuyệt đối KHÔNG để LLM tự bịa ngày giờ chèn trực tiếp vào DB.
-2. **Dùng Model AI cấu hình mạnh qua `.env`:** Không hardcode model yếu trong code. Luôn gọi qua tầng routing trong `src/lib/ai/provider.ts` (ưu tiên nhóm flagship `gemini-4-carbon` / `gemini-4-neon` / `gemini-4-hydrogen` + fallback tự động).
+2. **Dùng AI Routing thông minh qua `.env` (tối ưu Google AI Studio Free Tier):** Không hardcode model trong code. Luôn gọi qua `src/lib/ai/provider.ts` (`gemini-3.8-flash` cho Vision/Deep, `gemini-3.5-flash-lite` cho Chat 500 RPD, `gemini-3.1-flash-lite` cho Worker 500 RPD, `gemini-3.6-flash` dự phòng + tự xoay vòng khi 429; sẵn nâng cấp Gemini 4 nếu bật billing).
 3. **Múi giờ chuẩn:** Toàn bộ tính toán ngày/giờ lịch học và cron worker cố định theo `Asia/Ho_Chi_Minh`.
 4. **Thông báo an toàn (Idempotent):** Mọi Push Notification phải kiểm tra/lưu `referenceKey` hoặc `remindedAt` để không bao giờ bắn trùng.
 

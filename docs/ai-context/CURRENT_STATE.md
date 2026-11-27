@@ -4,25 +4,21 @@
 > **Cập nhật lần cuối:** 2026-11-27
 
 ## 1. Trạng thái hiện tại
-- **Giai đoạn:** Hoàn tất **Phase 1**, sẵn sàng bước sang **Phase 2 (AI Đa phương thức & Giao diện Split-View)**.
-- **Kiểm chứng mới nhất:** `drizzle-kit push` OK (8 bảng), `db:seed` OK (8 phiên mẫu, 0% trùng), `vitest` **6/6 pass** (gồm stress test 60 kịch bản ngẫu nhiên), `tsc --noEmit` 0 lỗi, `next build` thành công (Next.js 15.5.29).
-- **Tên ứng dụng:** `StudyFlow AI` · **Calendar UI:** Custom Week/Day Grid (Tailwind + Framer Motion).
+- **Giai đoạn:** **Hoàn tất MVP (Phase 1 → Phase 4) + Tính năng mở rộng Smart Subject Vault (Danh sách Môn học & Kho ảnh minh chứng AI)**.
+- **Kiểm chứng mới nhất:** `drizzle-kit push` OK (**10 bảng SQLite**), `vitest` **6/6 pass**, `tsc --noEmit` **0 lỗi**, `next build` thành công 0 cảnh báo (**19 API Route + `/manifest.webmanifest`**).
+- **Môi trường:** `.env.local` có sẵn API key Gemini Free Tier + VAPID keys; dùng 2-phase Tool Calling (`maxSteps: 1` → tóm tắt text) trên pool Gemini 3.x.
 
-## 2. Quyết định kỹ thuật đã xác nhận chạy thật
-- **Database:** SQLite (`data/studyflow.db`, WAL + FK) + Drizzle ORM + `better-sqlite3` (cài mượt không lỗi trên Windows Node 22.14.0).
-- **Lõi Deterministic Scheduler (`src/lib/scheduler/`):** Thuần TypeScript, múi giờ cố định `Asia/Ho_Chi_Minh`, phân bổ 3 lớp (Balanced Pacing → Full Daily Cap → Emergency Relaxation), bộ kiểm tra bất biến độc lập `verifyScheduleInvariants()`, sẵn hàm `computeReschedulePlan()` cho Phase 3.
-- **AI Routing (`src/lib/ai/provider.ts`):** Đã cấu hình 4 tầng `.env` (`gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.8-flash`) kèm `withModelFallback()`.
+## 2. Toàn bộ tính năng đã hoàn thiện
+- [x] **Phase 1 — Foundation & Deterministic Engine:** Next.js 15, Drizzle SQLite (10 bảng), Deterministic Scheduler (`src/lib/scheduler/`) 0% trùng lịch + stress test 60 kịch bản.
+- [x] **Phase 2 — AI Đa phương thức & Split-View UI:** 6 AI Tools (lập kế hoạch, lịch bận, dời lịch, tra lịch, lưu ghi chú môn, tra cứu kho môn), OCR ảnh TKB, Voice `vi-VN`, Custom Week/Day Calendar Grid.
+- [x] **Phase 3 — Auto-Reschedule 1 chạm & Overload Guard:** `POST /api/schedule/reschedule` (5 kịch bản), `overload-advisor.ts`, `PanicRescheduleDialog` (Diff Trước/Sau), `OverloadBanner`.
+- [x] **Phase 4 — PWA, Web Push Worker, `.ics` & Demo Toolkit:** `manifest.ts`, icon PNG, `public/sw.js`, Web Push idempotent + `worker/index.ts` (`node-cron` + `concurrently`), xuất `.ics`, Demo Reset & `DemoToolkitModal`.
+- [x] **Smart Subject Vault & UI Declutter:** Bảng `subjects` & `subject_items`, lưu ảnh cục bộ (`/api/uploads/*`), luồng 2 tầng gọn gàng (**Chọn thẻ Môn học → Xem từng tab Điểm cộng / Ảnh bảng / Bài tập / Điểm KT / Tài liệu**), quăng/dán `Ctrl+V`/kéo thả ảnh vào Chat AI tự nhận môn & tóm tắt Vision, hỏi Voice/Chat tìm ảnh hiện ngay ảnh thu nhỏ + **Global Lightbox** phóng to ngay trong Chat, render markdown in đậm chuẩn và gom thanh Mục tiêu trên Lịch thành dropdown 1 dòng.
 
-## 3. Lộ trình 4 Phase
-- [x] **Phase 1 — Foundation & Deterministic Engine:** Next.js 15, Drizzle SQLite (8 bảng + seed), Deterministic Scheduler + Auto-Reschedule core + 6/6 Vitest, API `/api/health`, `/api/preferences`, `/api/fixed-blocks`, `/api/schedule`.
-- [ ] **Phase 2 — AI Đa phương thức & Split-View UI:** Chat Agent + Tool Calling (Backward Planning), OCR ảnh TKB (Gemini Vision), Voice `vi-VN`, Split-View UI (Chat + Custom Week/Day Calendar + CRUD session/TKB).
-- [ ] **Phase 3 — Auto-Reschedule 1 chạm & Overload Guard:** Nút "Vỡ kế hoạch", dời lịch qua Chat, Diff trước/sau + Framer Motion, Overload Advisor bằng `gemini-4-carbon`.
-- [ ] **Phase 4 — PWA, Web Push Worker, `.ics` & Demo Toolkit:** Service Worker, `node-cron` + `concurrently`, nút Demo Push ngay, xuất `.ics`, nút Reset dữ liệu mẫu.
+## 3. Bước tiếp theo tùy chọn
+1. Khởi động lại `npm.cmd run dev` và test thực tế tính năng quăng/dán ảnh vào Chat AI + mở tab **Môn học & Kho ảnh**.
+2. Hỗ trợ viết **Hồ sơ Báo cáo PDF (CLO 3)**, **Slide thuyết trình & bộ câu hỏi phản biện (CLO 1)** hoặc tinh chỉnh thêm tính năng.
 
-## 4. Next Actions (Phase 2)
-1. Yêu cầu user tạo `.env.local` từ `.env.example` và điền `GOOGLE_GENERATIVE_AI_API_KEY` để test AI thật.
-2. Xây `src/lib/ai/{prompts.ts, schemas.ts, tools.ts}` + `/api/chat` (streaming + Tool Calling tạo mục tiêu & tự xếp lịch bằng Deterministic Engine) + `/api/timetable/parse` (Multimodal Vision OCR ảnh TKB) + `/api/sessions/[id]`.
-3. Dựng giao diện **Split-View** (`src/components/chat/*` + `src/components/calendar/*`): Chat AI + Voice `vi-VN` + Modal xem trước ảnh TKB + Custom Week/Day Calendar Grid tương tác thời gian thực.
-
-## 5. Lưu ý môi trường Windows
-- Node.js **v22.14.0**; PowerShell 5.1 chặn `npm.ps1` và không hỗ trợ `&&` → luôn dùng `npm.cmd` / `npx.cmd` và `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`.
+## 4. Lưu ý môi trường Windows
+- Node.js **v22.14.0**; dùng `npm.cmd` / `npx.cmd` trong PowerShell 5.1; chạy cả Web + Worker bằng `npm.cmd run dev`.
+- Khi chạy `next build` kiểm thử mà user đang mở `next dev`, LUÔN đặt `$env:NEXT_DIST_DIR='.next-verify'` (và xóa `.next-verify` sau đó) để không ghi đè `.next` làm mất hydration của `next dev`!

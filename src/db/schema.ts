@@ -174,6 +174,47 @@ export const notificationLogs = sqliteTable(
   (table) => [uniqueIndex("notification_ref_unique").on(table.referenceKey)]
 );
 
+// 9. Danh sách môn học (Smart Subject Hub)
+export const subjects = sqliteTable("subjects", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  code: text("code"),
+  lecturer: text("lecturer"),
+  room: text("room"),
+  credits: integer("credits"),
+  color: text("color").notNull().default("#2563eb"),
+  notes: text("notes"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+// 10. Kho ảnh minh chứng, điểm cộng, ảnh bảng, bài tập & ghi chú theo từng môn
+export const subjectItems = sqliteTable(
+  "subject_items",
+  {
+    id: text("id").primaryKey(),
+    subjectId: text("subject_id")
+      .notNull()
+      .references(() => subjects.id, { onDelete: "cascade" }),
+    category: text("category", {
+      enum: ["bonus_point", "board_note", "homework", "exam_score", "resource"],
+    })
+      .notNull()
+      .default("board_note"),
+    title: text("title").notNull(),
+    note: text("note"),
+    aiSummary: text("ai_summary"),
+    scoreValue: text("score_value"), // VD: "+1", "+0.5", "9.5/10"
+    tagsJson: text("tags_json").notNull().default("[]"),
+    imagePath: text("image_path"), // VD: /api/uploads/subjects/<uuid>.jpg
+    capturedAt: integer("captured_at", { mode: "timestamp_ms" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("subject_items_subject_idx").on(table.subjectId),
+    index("subject_items_category_idx").on(table.category),
+  ]
+);
+
 // Exported inferred types
 export type UserPreference = typeof userPreferences.$inferSelect;
 export type NewUserPreference = typeof userPreferences.$inferInsert;
@@ -188,3 +229,7 @@ export type NewStudySession = typeof studySessions.$inferInsert;
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
 export type NotificationLog = typeof notificationLogs.$inferSelect;
+export type Subject = typeof subjects.$inferSelect;
+export type NewSubject = typeof subjects.$inferInsert;
+export type SubjectItem = typeof subjectItems.$inferSelect;
+export type NewSubjectItem = typeof subjectItems.$inferInsert;

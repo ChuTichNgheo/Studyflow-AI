@@ -1,0 +1,473 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import {
+  Calendar,
+  Loader2,
+  Moon,
+  Plus,
+  Save,
+  Settings,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  DAY_LABELS_FULL,
+  type FixedBlockDTO,
+  type PreferencesDTO,
+  type StudyPeriod,
+} from "@/types/studyflow";
+
+interface SettingsScheduleModalProps {
+  open: boolean;
+  preferences: PreferencesDTO;
+  fixedBlocks: FixedBlockDTO[];
+  onClose: () => void;
+  onUpdated: (message: string) => Promise<void>;
+}
+
+const PERIOD_LABELS: Record<StudyPeriod, string> = {
+  morning: "Buổi sáng (06:30–12:00)",
+  afternoon: "Buổi chiều (12:00–18:00)",
+  evening: "Buổi tối (18:00–23:00)",
+};
+
+export function SettingsScheduleModal({
+  open,
+  preferences,
+  fixedBlocks,
+  onClose,
+  onUpdated,
+}: SettingsScheduleModalProps) {
+  const [tab, setTab] = useState<"fixed" | "prefs">("fixed");
+
+  // Form thêm lịch cố định
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState<"class" | "work" | "personal" | "busy_once">("class");
+  const [isRecurring, setIsRecurring] = useState(true);
+  const [dayOfWeek, setDayOfWeek] = useState(1);
+  const [specificDate, setSpecificDate] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
+  const [startTime, setStartTime] = useState("07:30");
+  const [endTime, setEndTime] = useState("10:45");
+
+  // Form cấu hình cá nhân
+  const [sleepStart, setSleepStart] = useState(preferences.sleepStart);
+  const [sleepEnd, setSleepEnd] = useState(preferences.sleepEnd);
+  const [defaultSessionMinutes, setDefaultSessionMinutes] = useState(
+    preferences.defaultSessionMinutes
+  );
+  const [maxDailyStudyMinutes, setMaxDailyStudyMinutes] = useState(
+    preferences.maxDailyStudyMinutes
+  );
+  const [breakMinutes, setBreakMinutes] = useState(preferences.breakMinutes);
+  const [preferredSlots, setPreferredSlots] = useState<StudyPeriod[]>(
+    preferences.preferredSlots
+  );
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!open) return null;
+
+  const handleAddFixedBlock = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/fixed-blocks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          category: isRecurring ? category : "busy_once",
+          isRecurring,
+          dayOfWeek: isRecurring ? dayOfWeek : null,
+          specificDate: isRecurring ? null : specificDate,
+          startTime,
+          endTime,
+          source: "manual",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Không thể thêm lịch bận.");
+      setTitle("");
+      await onUpdated("Đã thêm khung giờ cố định mới.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lỗi thêm lịch.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteBlock = async (id: string) => {
+    setBusy(true);
+    try {
+      await fetch(`/api/fixed-blocks?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      await onUpdated("Đã xóa khung giờ cố định.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const togglePeriod = (period: StudyPeriod) => {
+    setPreferredSlots((prev) => {
+      if (prev.includes(period)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((p) => p !== period);
+      }
+      return [...prev, period];
+    });
+  };
+
+  const handleSavePrefs = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sleepStart,
+          sleepEnd,
+          defaultSessionMinutes: Number(defaultSessionMinutes),
+          maxDailyStudyMinutes: Number(maxDailyStudyMinutes),
+          breakMinutes: Number(breakMinutes),
+          preferredSlots,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Không thể lưu cấu hình.");
+      await onUpdated("Đã cập nhật giờ ngủ & thói quen học tập.");
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lỗi lưu cấu hình.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              <Settings className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold">
+                Quản lý Thời khóa biểu & Giờ ngủ
+              </h2>
+              <p className="text-xs text-slate-500">
+                Thuật toán Deterministic Scheduler luôn né 100% các khung giờ này.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Tabs */}
+        <div className="flex gap-1 border-b border-slate-200 bg-slate-50 px-5 py-2 dark:border-slate-800 dark:bg-slate-950/40">
+          <button
+            type="button"
+            onClick={() => setTab("fixed")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              tab === "fixed"
+                ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-800 dark:text-blue-400"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Calendar className="h-3.5 w-3.5" />
+            TKB & Giờ bận ({fixedBlocks.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("prefs")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              tab === "prefs"
+                ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-800 dark:text-blue-400"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Moon className="h-3.5 w-3.5" />
+            Giờ ngủ & Nhịp học
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-5">
+          {error && (
+            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {error}
+            </div>
+          )}
+
+          {tab === "fixed" ? (
+            <div className="space-y-5">
+              <form
+                onSubmit={handleAddFixedBlock}
+                className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40"
+              >
+                <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Thêm lịch học cố định / lịch bận thủ công
+                </p>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="VD: Cơ sở dữ liệu / Đi làm thêm"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                  />
+                  <div className="flex gap-2">
+                    <select
+                      value={isRecurring ? "recurring" : "once"}
+                      onChange={(e) =>
+                        setIsRecurring(e.target.value === "recurring")
+                      }
+                      className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      <option value="recurring">Lặp hằng tuần</option>
+                      <option value="once">Bận 1 ngày cụ thể</option>
+                    </select>
+                    <select
+                      value={category}
+                      onChange={(e) =>
+                        setCategory(
+                          e.target.value as "class" | "work" | "personal" | "busy_once"
+                        )
+                      }
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      <option value="class">Học trên lớp</option>
+                      <option value="work">Làm thêm</option>
+                      <option value="personal">Cá nhân</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  {isRecurring ? (
+                    <select
+                      value={dayOfWeek}
+                      onChange={(e) => setDayOfWeek(Number(e.target.value))}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      {DAY_LABELS_FULL.map((label, idx) => (
+                        <option key={label} value={idx}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="date"
+                      value={specificDate}
+                      onChange={(e) => setSpecificDate(e.target.value)}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  )}
+                  <input
+                    type="time"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
+                  />
+                  <input
+                    type="time"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy || !title.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {busy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  Thêm vào lịch cố định
+                </button>
+              </form>
+
+              <div className="space-y-2">
+                {fixedBlocks.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-slate-400">
+                    Chưa có lịch học cố định nào. Hãy tải ảnh TKB hoặc thêm ở trên!
+                  </p>
+                ) : (
+                  fixedBlocks.map((b) => (
+                    <div
+                      key={b.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs dark:border-slate-800"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-800 dark:text-slate-100">
+                          {b.title}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {b.isRecurring
+                            ? DAY_LABELS_FULL[b.dayOfWeek ?? 1]
+                            : `Ngày ${b.specificDate}`}{" "}
+                          ·{" "}
+                          <span className="font-mono">
+                            {b.startTime}–{b.endTime}
+                          </span>{" "}
+                          ·{" "}
+                          <span className="uppercase">{b.source}</span>
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleDeleteBlock(b.id)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleSavePrefs} className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-xs">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    Giờ đi ngủ (né tuyệt đối)
+                  </span>
+                  <input
+                    type="time"
+                    value={sleepStart}
+                    onChange={(e) => setSleepStart(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    Giờ thức dậy
+                  </span>
+                  <input
+                    type="time"
+                    value={sleepEnd}
+                    onChange={(e) => setSleepEnd(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </label>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="space-y-1 text-xs">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    Phiên học chuẩn (phút)
+                  </span>
+                  <input
+                    type="number"
+                    min={30}
+                    max={150}
+                    step={15}
+                    value={defaultSessionMinutes}
+                    onChange={(e) =>
+                      setDefaultSessionMinutes(Number(e.target.value))
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    Nghỉ giữa phiên (phút)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={45}
+                    step={5}
+                    value={breakMinutes}
+                    onChange={(e) => setBreakMinutes(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    Tối đa/ngày (phút)
+                  </span>
+                  <input
+                    type="number"
+                    min={60}
+                    max={600}
+                    step={30}
+                    value={maxDailyStudyMinutes}
+                    onChange={(e) =>
+                      setMaxDailyStudyMinutes(Number(e.target.value))
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Khung buổi tự học ưu tiên
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {(["evening", "morning", "afternoon"] as StudyPeriod[]).map(
+                    (period) => {
+                      const active = preferredSlots.includes(period);
+                      return (
+                        <button
+                          key={period}
+                          type="button"
+                          onClick={() => togglePeriod(period)}
+                          className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                            active
+                              ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                              : "border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700"
+                          }`}
+                        >
+                          {PERIOD_LABELS[period]}
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {busy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  Lưu cài đặt
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

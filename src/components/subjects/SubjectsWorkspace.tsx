@@ -1,0 +1,939 @@
+"use client";
+
+import { useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  ArrowLeft,
+  Award,
+  BookOpen,
+  CalendarPlus,
+  Camera,
+  ChevronRight,
+  FileText,
+  FlaskConical,
+  FolderOpen,
+  Image as ImageIcon,
+  Loader2,
+  Maximize2,
+  NotebookPen,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import { toVNDateParts } from "@/lib/scheduler/timezone";
+import type {
+  SubjectDTO,
+  SubjectItemCategory,
+  SubjectItemDTO,
+} from "@/types/studyflow";
+
+export const CATEGORY_META: Record<
+  SubjectItemCategory,
+  {
+    label: string;
+    shortLabel: string;
+    badgeClass: string;
+    icon: typeof Award;
+  }
+> = {
+  bonus_point: {
+    label: "Điểm cộng / Lên bảng",
+    shortLabel: "Điểm cộng",
+    badgeClass:
+      "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800",
+    icon: Award,
+  },
+  board_note: {
+    label: "Ảnh bảng / Slide",
+    shortLabel: "Ảnh bảng",
+    badgeClass:
+      "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800",
+    icon: Camera,
+  },
+  homework: {
+    label: "Đề bài tập",
+    shortLabel: "Bài tập",
+    badgeClass:
+      "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800",
+    icon: NotebookPen,
+  },
+  exam_score: {
+    label: "Bài kiểm tra / Điểm",
+    shortLabel: "Điểm KT",
+    badgeClass:
+      "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800",
+    icon: FlaskConical,
+  },
+  resource: {
+    label: "Ghi chú & Tài liệu",
+    shortLabel: "Tài liệu",
+    badgeClass:
+      "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700",
+    icon: FileText,
+  },
+};
+
+export interface LightboxPhotoPayload {
+  imagePath: string;
+  title: string;
+  subjectName: string;
+  subjectColor?: string;
+  scoreValue?: string | null;
+  aiSummary?: string | null;
+  capturedAt?: number;
+}
+
+interface SubjectsWorkspaceProps {
+  subjects: SubjectDTO[];
+  selectedSubjectId: string | null;
+  onSelectSubjectId: (id: string | null) => void;
+  onRefreshSubjects: () => Promise<void>;
+  onAskAiPlan: (prompt: string) => void;
+  onOpenLightbox: (payload: LightboxPhotoPayload) => void;
+  onNotifyToast: (msg: string) => void;
+}
+
+export function SubjectsWorkspace({
+  subjects,
+  selectedSubjectId,
+  onSelectSubjectId,
+  onRefreshSubjects,
+  onAskAiPlan,
+  onOpenLightbox,
+  onNotifyToast,
+}: SubjectsWorkspaceProps) {
+  const [globalSearch, setGlobalSearch] = useState("");
+  const [innerSearch, setInnerSearch] = useState("");
+  const [categoryTab, setCategoryTab] = useState<"all" | SubjectItemCategory>("all");
+  const [syncingTkb, setSyncingTkb] = useState(false);
+
+  // Modal tạo môn mới
+  const [addSubjectOpen, setAddSubjectOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newLecturer, setNewLecturer] = useState("");
+  const [newRoom, setNewRoom] = useState("");
+  const [newCredits, setNewCredits] = useState("3");
+  const [newNotes, setNewNotes] = useState("");
+  const [savingSubject, setSavingSubject] = useState(false);
+
+  // Modal thêm ảnh / ghi chú trực tiếp vào môn đang mở
+  const [addItemOpen, setAddItemOpen] = useState(false);
+  const [itemFile, setItemFile] = useState<File | null>(null);
+  const [itemPreviewUrl, setItemPreviewUrl] = useState<string | null>(null);
+  const [itemCategory, setItemCategory] = useState<SubjectItemCategory>("bonus_point");
+  const [itemTitle, setItemTitle] = useState("");
+  const [itemScore, setItemScore] = useState("");
+  const [itemNote, setItemNote] = useState("");
+  const [savingItem, setSavingItem] = useState(false);
+
+  const selectedSubject = useMemo(
+    () => subjects.find((s) => s.id === selectedSubjectId) ?? null,
+    [subjects, selectedSubjectId]
+  );
+
+  // Kết quả tìm nhanh xuyên môn (chỉ hiện khi user gõ vào ô tìm kiếm ở màn hình danh sách môn)
+  const globalMatches = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    if (!q) return [];
+    return subjects
+      .flatMap((subject) =>
+        subject.items.map((item) => ({ item, subject }))
+      )
+      .filter(({ item, subject }) => {
+        const text =
+          `${subject.name} ${item.title} ${item.aiSummary ?? ""} ${item.note ?? ""} ${item.scoreValue ?? ""} ${item.tags.join(" ")}`.toLowerCase();
+        return text.includes(q);
+      })
+      .sort((a, b) => b.item.capturedAt - a.item.capturedAt);
+  }, [subjects, globalSearch]);
+
+  // Các mục bên trong 1 môn học đang chọn
+  const subjectFilteredItems = useMemo(() => {
+    if (!selectedSubject) return [];
+    const q = innerSearch.trim().toLowerCase();
+    return selectedSubject.items
+      .filter((item) => {
+        if (categoryTab !== "all" && item.category !== categoryTab) return false;
+        if (!q) return true;
+        const text =
+          `${item.title} ${item.aiSummary ?? ""} ${item.note ?? ""} ${item.scoreValue ?? ""} ${item.tags.join(" ")}`.toLowerCase();
+        return text.includes(q);
+      })
+      .sort((a, b) => b.capturedAt - a.capturedAt);
+  }, [selectedSubject, categoryTab, innerSearch]);
+
+  const handleSyncFromTkb = async () => {
+    setSyncingTkb(true);
+    try {
+      const res = await fetch("/api/subjects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync_from_timetable" }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        await onRefreshSubjects();
+        onNotifyToast(json.message);
+      }
+    } finally {
+      setSyncingTkb(false);
+    }
+  };
+
+  const handleCreateSubject = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    setSavingSubject(true);
+    try {
+      const res = await fetch("/api/subjects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create",
+          name: newName.trim(),
+          lecturer: newLecturer.trim() || null,
+          room: newRoom.trim() || null,
+          credits: newCredits ? Number(newCredits) : null,
+          notes: newNotes.trim() || null,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        await onRefreshSubjects();
+        onSelectSubjectId(json.subject.id);
+        setNewName("");
+        setNewLecturer("");
+        setNewRoom("");
+        setNewNotes("");
+        setAddSubjectOpen(false);
+        onNotifyToast(`Đã thêm môn "${json.subject.name}"!`);
+      }
+    } finally {
+      setSavingSubject(false);
+    }
+  };
+
+  const handleDeleteSubject = async (subj: SubjectDTO) => {
+    const res = await fetch(`/api/subjects/${subj.id}`, { method: "DELETE" });
+    if (res.ok) {
+      if (selectedSubjectId === subj.id) onSelectSubjectId(null);
+      await onRefreshSubjects();
+      onNotifyToast(`Đã xóa môn "${subj.name}".`);
+    }
+  };
+
+  const openAddItemModal = () => {
+    setItemFile(null);
+    setItemPreviewUrl(null);
+    setItemTitle("");
+    setItemScore("");
+    setItemNote("");
+    setItemCategory(categoryTab === "all" ? "bonus_point" : categoryTab);
+    setAddItemOpen(true);
+  };
+
+  const handlePickItemImage = (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setItemFile(f);
+    setItemPreviewUrl(URL.createObjectURL(f));
+  };
+
+  const handleSaveItem = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedSubject || (!itemFile && !itemTitle.trim())) return;
+    setSavingItem(true);
+
+    try {
+      let res: Response;
+      if (itemFile) {
+        const fd = new FormData();
+        fd.append("file", itemFile);
+        fd.append("subjectId", selectedSubject.id);
+        fd.append("category", itemCategory);
+        if (itemTitle.trim()) fd.append("title", itemTitle.trim());
+        if (itemScore.trim()) fd.append("scoreValue", itemScore.trim());
+        if (itemNote.trim()) fd.append("note", itemNote.trim());
+        res = await fetch("/api/subjects/items", { method: "POST", body: fd });
+      } else {
+        res = await fetch("/api/subjects/items", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            subjectId: selectedSubject.id,
+            category: itemCategory,
+            title: itemTitle.trim(),
+            scoreValue: itemScore.trim() || null,
+            note: itemNote.trim() || null,
+          }),
+        });
+      }
+
+      if (res.ok) {
+        await onRefreshSubjects();
+        setAddItemOpen(false);
+        onNotifyToast(
+          itemFile
+            ? `Đã lưu ảnh vào môn ${selectedSubject.name}!`
+            : `Đã lưu ghi chú vào môn ${selectedSubject.name}!`
+        );
+      }
+    } finally {
+      setSavingItem(false);
+    }
+  };
+
+  const handleDeleteItem = async (itemId: string) => {
+    const res = await fetch(`/api/subjects/items/${itemId}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      await onRefreshSubjects();
+      onNotifyToast("Đã xóa mục khỏi kho môn học.");
+    }
+  };
+
+  const renderItemCard = (item: SubjectItemDTO, subject: SubjectDTO) => {
+    const meta = CATEGORY_META[item.category];
+    const Icon = meta.icon;
+    const dateInfo = toVNDateParts(item.capturedAt);
+
+    return (
+      <article
+        key={item.id}
+        className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition hover:border-slate-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900"
+      >
+        {item.imagePath && (
+          <button
+            type="button"
+            onClick={() =>
+              onOpenLightbox({
+                imagePath: item.imagePath!,
+                title: item.title,
+                subjectName: subject.name,
+                subjectColor: subject.color,
+                scoreValue: item.scoreValue,
+                aiSummary: item.aiSummary || item.note,
+                capturedAt: item.capturedAt,
+              })
+            }
+            className="relative h-44 w-full overflow-hidden bg-slate-100 dark:bg-slate-950"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={item.imagePath}
+              alt={item.title}
+              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+            />
+            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-slate-950/75 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur-xs">
+              <Maximize2 className="h-3 w-3" />
+              Phóng to
+            </span>
+          </button>
+        )}
+
+        <div className="flex flex-1 flex-col p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
+            >
+              <Icon className="h-3 w-3" />
+              {meta.shortLabel}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {item.scoreValue && (
+                <span className="rounded-full bg-amber-500 px-2 py-0.5 font-mono text-[11px] font-extrabold text-white">
+                  {item.scoreValue}
+                </span>
+              )}
+              <span className="font-mono text-[10px] text-slate-400">
+                {dateInfo.dateStr}
+              </span>
+            </div>
+          </div>
+
+          <h4 className="mt-2 line-clamp-2 text-sm font-bold leading-snug text-slate-900 dark:text-slate-100">
+            {item.title}
+          </h4>
+
+          {item.aiSummary && (
+            <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              {item.aiSummary}
+            </p>
+          )}
+
+          <div className="mt-auto flex items-center justify-between gap-2 pt-3">
+            {item.category === "homework" ? (
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAiPlan(
+                    `Xếp lịch làm bài tập "${item.title}" của môn ${subject.name} trong 3 ngày tới giúp mình!`
+                  )
+                }
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+              >
+                <CalendarPlus className="h-3.5 w-3.5" />
+                Xếp lịch làm bài
+              </button>
+            ) : (
+              <span className="text-[10px] text-slate-400">
+                {selectedSubject ? "" : subject.name}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleDeleteItem(item.id)}
+              title="Xóa mục này"
+              className="rounded-lg p-1 text-slate-400 opacity-70 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  // ===========================================================================
+  // MÀN HÌNH 1: DANH SÁCH MÔN HỌC (CHỌN MÔN TRƯỚC — CỰC GỌN & THOÁNG)
+  // ===========================================================================
+  if (!selectedSubject) {
+    return (
+      <div className="flex h-full flex-col bg-slate-50/70 dark:bg-slate-950">
+        <div className="border-b border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Chọn môn học
+              </h2>
+              <p className="text-xs text-slate-500">
+                Mọi ảnh điểm cộng, bài trên bảng và ghi chú được AI tự phân vào đúng môn — bấm vào môn để mở kho.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={syncingTkb}
+                onClick={handleSyncFromTkb}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${syncingTkb ? "animate-spin" : ""}`}
+                />
+                Đồng bộ TKB
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddSubjectOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-violet-600 dark:hover:bg-violet-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Thêm môn
+              </button>
+            </div>
+          </div>
+
+          <div className="relative mt-3 max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={globalSearch}
+              onChange={(e) => setGlobalSearch(e.target.value)}
+              placeholder="Tìm nhanh xuyên tất cả môn (VD: tích phân, điểm cộng)..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-8 text-xs focus:border-violet-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/60"
+            />
+            {globalSearch && (
+              <button
+                type="button"
+                onClick={() => setGlobalSearch("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-5">
+          {globalSearch.trim() ? (
+            <div className="space-y-3">
+              <p className="text-xs font-semibold text-slate-500">
+                Tìm thấy {globalMatches.length} kết quả cho “{globalSearch}”
+              </p>
+              {globalMatches.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-slate-200 bg-white py-10 text-center text-xs text-slate-400 dark:border-slate-800 dark:bg-slate-900">
+                  Không tìm thấy mục nào phù hợp.
+                </p>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {globalMatches.map(({ item, subject }) =>
+                    renderItemCard(item, subject)
+                  )}
+                </div>
+              )}
+            </div>
+          ) : subjects.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-white px-6 py-14 text-center dark:border-slate-800 dark:bg-slate-900">
+              <BookOpen className="mb-3 h-10 w-10 text-slate-300" />
+              <p className="text-sm font-bold">Chưa có môn học nào</p>
+              <p className="mt-1 max-w-xs text-xs text-slate-500">
+                Bấm “Đồng bộ TKB” hoặc quăng thẳng 1 ảnh bài học vào Chat AI — hệ thống tự tạo môn cho bạn.
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {subjects.map((subj) => {
+                const homeworkCount = subj.items.filter(
+                  (i) => i.category === "homework"
+                ).length;
+                const boardCount = subj.items.filter(
+                  (i) => i.category === "board_note"
+                ).length;
+                const latestPhoto = subj.items.find((i) => i.imagePath)?.imagePath;
+
+                return (
+                  <button
+                    key={subj.id}
+                    type="button"
+                    onClick={() => {
+                      setCategoryTab("all");
+                      setInnerSearch("");
+                      onSelectSubjectId(subj.id);
+                    }}
+                    className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/90 bg-white text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+                  >
+                    <div
+                      className="h-1.5 w-full"
+                      style={{ backgroundColor: subj.color }}
+                    />
+                    <div className="flex flex-1 flex-col p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="truncate text-base font-extrabold text-slate-900 group-hover:text-violet-700 dark:text-slate-100 dark:group-hover:text-violet-400">
+                            {subj.name}
+                          </h3>
+                          <p className="mt-0.5 truncate text-xs text-slate-500">
+                            {[
+                              subj.lecturer,
+                              subj.room && `Phòng ${subj.room}`,
+                              subj.credits && `${subj.credits} TC`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "Kho lưu trữ môn học"}
+                          </p>
+                        </div>
+                        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-violet-500" />
+                      </div>
+
+                      {latestPhoto && (
+                        <div className="mt-3 h-24 w-full overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-950">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={latestPhoto}
+                            alt={subj.name}
+                            className="h-full w-full object-cover opacity-90 transition group-hover:scale-105 group-hover:opacity-100"
+                          />
+                        </div>
+                      )}
+
+                      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-[11px] font-semibold dark:border-slate-800">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                          <Award className="h-3 w-3" />
+                          {subj.counts.bonusPoints} điểm cộng
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          <Camera className="h-3 w-3" />
+                          {subj.counts.photos} ảnh
+                        </span>
+                        {(boardCount > 0 || homeworkCount > 0) && (
+                          <span className="text-[11px] font-normal text-slate-400">
+                            · {subj.counts.total} mục
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Modal Thêm Môn học */}
+        {addSubjectOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+            <form
+              onSubmit={handleCreateSubject}
+              className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+            >
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+                <h3 className="text-sm font-bold">Thêm Môn học mới</h3>
+                <button
+                  type="button"
+                  onClick={() => setAddSubjectOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-3 p-5 text-xs">
+                <label className="block space-y-1">
+                  <span className="font-semibold">Tên môn học *</span>
+                  <input
+                    type="text"
+                    required
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="VD: Toán cao cấp 1 / Mạng máy tính"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-violet-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Giảng viên</span>
+                    <input
+                      type="text"
+                      value={newLecturer}
+                      onChange={(e) => setNewLecturer(e.target.value)}
+                      placeholder="VD: Thầy Hùng"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Phòng / Tín chỉ</span>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={newRoom}
+                        onChange={(e) => setNewRoom(e.target.value)}
+                        placeholder="B204"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={newCredits}
+                        onChange={(e) => setNewCredits(e.target.value)}
+                        className="w-16 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                      />
+                    </div>
+                  </label>
+                </div>
+                <label className="block space-y-1">
+                  <span className="font-semibold">Ghi chú môn</span>
+                  <textarea
+                    rows={2}
+                    value={newNotes}
+                    onChange={(e) => setNewNotes(e.target.value)}
+                    placeholder="VD: Lên bảng giải bài được +1 điểm quá trình..."
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setAddSubjectOpen(false)}
+                  className="rounded-xl px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSubject || !newName.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+                >
+                  {savingSubject && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  Tạo môn học
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ===========================================================================
+  // MÀN HÌNH 2: BÊN TRONG 1 MÔN HỌC CỤ THỂ (ĐIỂM CỘNG / ẢNH BẢNG / BÀI TẬP / ...)
+  // ===========================================================================
+  return (
+    <div className="flex h-full flex-col bg-slate-50/70 dark:bg-slate-950">
+      {/* Clean Subject Header */}
+      <div className="border-b border-slate-200 bg-white px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onSelectSubjectId(null)}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Môn học
+            </button>
+            <div className="flex items-center gap-2">
+              <span
+                className="h-3 w-3 rounded-full"
+                style={{ backgroundColor: selectedSubject.color }}
+              />
+              <div>
+                <h2 className="text-base font-extrabold leading-tight">
+                  {selectedSubject.name}
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  {[
+                    selectedSubject.lecturer,
+                    selectedSubject.room && `Phòng ${selectedSubject.room}`,
+                    selectedSubject.credits && `${selectedSubject.credits} tín chỉ`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "Kho minh chứng & tài liệu môn học"}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                onAskAiPlan(
+                  `Lập kế hoạch ôn tập môn ${selectedSubject.name} trong 1 tuần tới giúp mình nhé!`
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              AI xếp lịch ôn
+            </button>
+            <button
+              type="button"
+              onClick={openAddItemModal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Thêm mục
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDeleteSubject(selectedSubject)}
+              title="Xóa môn học này"
+              className="rounded-xl p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* 5 Clean Category Tabs + Compact Search */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setCategoryTab("all")}
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                categoryTab === "all"
+                  ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
+                  : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              }`}
+            >
+              Tất cả ({selectedSubject.items.length})
+            </button>
+            {(Object.keys(CATEGORY_META) as SubjectItemCategory[]).map((cat) => {
+              const count = selectedSubject.items.filter(
+                (i) => i.category === cat
+              ).length;
+              const active = categoryTab === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryTab(cat)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    active
+                      ? "bg-violet-600 text-white"
+                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {CATEGORY_META[cat].shortLabel}
+                  {count > 0 && (
+                    <span className="ml-1 opacity-75">({count})</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative w-48">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={innerSearch}
+              onChange={(e) => setInnerSearch(e.target.value)}
+              placeholder="Lọc trong môn..."
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1 pl-8 pr-2.5 text-xs focus:border-violet-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Subject Items Content */}
+      <div className="flex-1 overflow-y-auto p-5">
+        {selectedSubject.notes && categoryTab === "all" && !innerSearch && (
+          <p className="mb-4 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+            <strong className="text-slate-800 dark:text-slate-100">Ghi chú môn:</strong>{" "}
+            {selectedSubject.notes}
+          </p>
+        )}
+
+        {subjectFilteredItems.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-white/80 px-6 py-12 text-center dark:border-slate-800 dark:bg-slate-900/50">
+            <FolderOpen className="mb-2.5 h-9 w-9 text-slate-300 dark:text-slate-700" />
+            <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+              Mục này chưa có nội dung
+            </p>
+            <p className="mt-1 max-w-xs text-xs text-slate-500">
+              Chỉ cần quăng hoặc dán ảnh vào <strong>Chat AI</strong> bên trái rồi nói “Lưu cho môn {selectedSubject.name}” — AI tự phân loại vào đây!
+            </p>
+          </div>
+        ) : (
+          <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+            {subjectFilteredItems.map((item) =>
+              renderItemCard(item, selectedSubject)
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Modal thêm mục trực tiếp vào môn đang mở */}
+      {addItemOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleSaveItem}
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+              <h3 className="text-sm font-bold">
+                Lưu vào môn {selectedSubject.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAddItemOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 p-5 text-xs">
+              <label className="block space-y-1">
+                <span className="font-semibold">Phân loại</span>
+                <select
+                  value={itemCategory}
+                  onChange={(e) =>
+                    setItemCategory(e.target.value as SubjectItemCategory)
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                >
+                  {(Object.keys(CATEGORY_META) as SubjectItemCategory[]).map(
+                    (cat) => (
+                      <option key={cat} value={cat}>
+                        {CATEGORY_META[cat].label}
+                      </option>
+                    )
+                  )}
+                </select>
+              </label>
+
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4 text-center hover:border-violet-400 dark:border-slate-700 dark:bg-slate-800/40">
+                {itemPreviewUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={itemPreviewUrl}
+                    alt="Preview"
+                    className="max-h-36 rounded-lg object-contain"
+                  />
+                ) : (
+                  <>
+                    <ImageIcon className="mb-1.5 h-6 w-6 text-violet-500" />
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      Chọn ảnh chụp bảng / điểm cộng (tùy chọn)
+                    </span>
+                    <span className="mt-0.5 text-[11px] text-slate-400">
+                      AI Vision tự đọc nội dung & công thức trong ảnh
+                    </span>
+                  </>
+                )}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePickItemImage}
+                  className="hidden"
+                />
+              </label>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <label className="col-span-2 block space-y-1">
+                  <span className="font-semibold">
+                    Tiêu đề {itemFile ? "(để trống AI tự đặt)" : "*"}
+                  </span>
+                  <input
+                    type="text"
+                    required={!itemFile}
+                    value={itemTitle}
+                    onChange={(e) => setItemTitle(e.target.value)}
+                    placeholder="VD: Lên bảng giải tích phân"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-semibold">Điểm</span>
+                  <input
+                    type="text"
+                    value={itemScore}
+                    onChange={(e) => setItemScore(e.target.value)}
+                    placeholder="+1.0"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="font-semibold">Ghi chú thêm</span>
+                <textarea
+                  rows={2}
+                  value={itemNote}
+                  onChange={(e) => setItemNote(e.target.value)}
+                  placeholder="Ghi chú ngắn gọn..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setAddItemOpen(false)}
+                className="rounded-xl px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={savingItem || (!itemFile && !itemTitle.trim())}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+              >
+                {savingItem && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Lưu ngay
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

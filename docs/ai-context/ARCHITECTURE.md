@@ -33,18 +33,18 @@
                                          PWA Web Push (VAPID) -> sw.js
 ```
 
-## 2. Cấu hình AI mạnh (Tiered Flagship Routing)
-Vì sản phẩm chạy đơn người dùng với API Key cá nhân, ưu tiên tối đa chất lượng suy luận, đọc ảnh TKB tiếng Việt chính xác và phản hồi tự nhiên. Mọi model đều cấu hình qua `.env` tại `src/lib/ai/provider.ts`:
+## 2. Cấu hình AI tối ưu Google AI Studio Free Tier (Smart Pool Routing)
+Hệ thống tận dụng tối đa quỹ miễn phí của Google AI Studio (**> 1,040 requests/ngày**, không cần bật Billing) bằng cách tách pool theo đúng hạn mức RPM/RPD trong `src/lib/ai/provider.ts`, kèm cooldown 65 giây tự động xoay vòng nếu một model chạm `429`:
 
-| Tier | Biến `.env` | Model mặc định đề xuất | Vai trò trong sản phẩm |
-| :--- | :--- | :--- | :--- |
-| **Deep Planning** | `AI_MODEL_DEEP` | `gemini-4-carbon` | Rã đồ án lớn (*Backward Planning*), phân tích & đề xuất phương án xử lý khi quá tải (*Overload Advisor*). |
-| **Primary & Vision** | `AI_MODEL_PRIMARY` | `gemini-4-neon` | Chat Agent + Tool Calling tương tác thời gian thực; Multimodal OCR trích xuất bảng ảnh Thời khóa biểu tiếng Việt. |
-| **Fast Background** | `AI_MODEL_FAST` | `gemini-4-hydrogen` | Sinh lời nhắc chống trì hoãn, bản tin sáng & check-in tối trong Background Worker. |
-| **Fallback** | `AI_MODEL_FALLBACK` | `gemini-3.8-flash` | Tự động chuyển dự phòng nếu model chính gặp rate-limit / lỗi tạm thời khi demo trực tiếp. |
+| Tier | Biến `.env` | Model mặc định (Free Tier) | Hạn mức Free | Vai trò trong sản phẩm |
+| :--- | :--- | :--- | :--- | :--- |
+| **Vision OCR** | `AI_MODEL_VISION` | `gemini-3.8-flash` | 5 RPM · 20 RPD | Multimodal OCR đọc bảng ảnh Thời khóa biểu tiếng Việt sắc nét (ít gọi/ngày). |
+| **Deep Advisor** | `AI_MODEL_DEEP` | `gemini-3.8-flash` | 5 RPM · 20 RPD | Phân tích & đề xuất phương án giải cứu khi quá tải (*Overload Advisor*). |
+| **Primary Chat** | `AI_MODEL_PRIMARY` | `gemini-3.5-flash-lite` | **15 RPM · 500 RPD** | Chat Agent + Tool Calling tương tác nhiều lượt mà không đụng trần 20 RPD. |
+| **Fast Worker** | `AI_MODEL_FAST` | `gemini-3.1-flash-lite` | **15 RPM · 500 RPD** | Background Worker viết lời nhắc chống trì hoãn / bản tin sáng (tách quỹ riêng khỏi Chat). |
+| **Fallback** | `AI_MODEL_FALLBACK` | `gemini-3.6-flash` | 5 RPM · 20 RPD | Dự phòng chất lượng cao khi xoay vòng pool. |
 
-- **Mở rộng BYOK / Đa nhà cung cấp:** `provider.ts` hỗ trợ công tắc `AI_PROVIDER=google | openai` (dùng `@ai-sdk/google` mặc định; dễ cắm thêm `@ai-sdk/openai` hoặc OpenAI-compatible base URL mà không sửa business logic).
-- **Chính sách Thinking/Reasoning:** Bật reasoning cấu hình cao cho tác vụ `DEEP` (rã kế hoạch), giữ độ trễ thấp cho `PRIMARY` (chat stream mượt khi thuyết trình).
+- **Sẵn sàng nâng cấp Paid/BYOK:** Nếu sau này bật Billing, chỉ cần sửa biến `.env.local` sang `gemini-4-carbon` / `gemini-4-neon` / `gemini-4-hydrogen` mà không phải sửa code.
 
 ## 3. Cấu trúc thư mục chuẩn
 ```text
