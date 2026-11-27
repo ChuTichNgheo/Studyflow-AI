@@ -106,6 +106,7 @@ export async function POST(request: Request) {
       const saved = await analyzeAndSaveSubjectImage({
         file,
         userInstruction: userText,
+        autoScheduleIfDetected: true,
       });
 
       const userMessageId = crypto.randomUUID();
@@ -124,7 +125,7 @@ export async function POST(request: Request) {
       const catLabel =
         CATEGORY_VN_LABEL[saved.item.category] || "Tài liệu môn học";
 
-      const toolSummary: ToolExecutionSummary = {
+      const vaultToolSummary: ToolExecutionSummary = {
         toolName: "saveSubjectImage",
         ok: true,
         mutatedSchedule: false,
@@ -147,11 +148,29 @@ export async function POST(request: Request) {
         },
       };
 
+      const toolResultsList: ToolExecutionSummary[] = [vaultToolSummary];
+      const autoPlan = saved.autoScheduledPlan;
+
+      if (autoPlan) {
+        toolResultsList.push({
+          toolName: "createStudyPlan",
+          ok: true,
+          mutatedSchedule: true,
+          title: `Tự động xếp lịch từ ảnh: ${autoPlan.goalTitle}`,
+          summary: `${autoPlan.tasksCount} đầu việc → ${autoPlan.sessionsCreated} phiên (${Math.round((autoPlan.totalMinutesScheduled / 60) * 10) / 10}h) trước hạn ${autoPlan.deadline} · 0% trùng lịch`,
+          data: autoPlan as unknown as Record<string, unknown>,
+        });
+      }
+
+      const scheduleSentence = autoPlan
+        ? `\n\n📅 **Phát hiện có hạn nộp/kiểm tra (${autoPlan.deadline})!** Mình đã tự chạy Deterministic Scheduler xếp luôn **${autoPlan.sessionsCreated} phiên làm bài** lên lịch (0% trùng TKB & giờ ngủ) — bạn không cần phải thao tác thêm gì nữa!`
+        : `\n\nKhi nào thầy/cô cần đối chiếu, bạn chỉ cần nói *"Lấy ảnh môn ${saved.subject.name}"* hoặc mở tab **Môn học** là phóng to ảnh gốc trong 2 giây!`;
+
       const assistantText = `Mình đã lưu ảnh gốc vào **Kho môn ${saved.subject.name}**${
         saved.createdNewSubject ? " *(vừa tự tạo môn mới)*" : ""
       } thuộc mục **${catLabel}**!\n• **Tiêu đề:** ${saved.item.title}${
         saved.item.scoreValue ? `\n• **Điểm ghi nhận:** ${saved.item.scoreValue}` : ""
-      }\n• **AI đọc từ ảnh:** ${saved.item.aiSummary}\n\nKhi nào thầy/cô cần đối chiếu, bạn chỉ việc mở tab **Môn học & Kho ảnh** → chọn **${saved.subject.name}** là mở phóng to ảnh gốc trong 2 giây!`;
+      }\n• **AI đọc từ ảnh:** ${saved.item.aiSummary}${scheduleSentence}`;
 
       const assistantMessageId = crypto.randomUUID();
       const assistantCreatedAt = Date.now();
@@ -162,7 +181,7 @@ export async function POST(request: Request) {
           content: assistantText,
           toolCallsJson: JSON.stringify({
             usedModelId: saved.usedModelId ?? "local-vault",
-            toolResults: [toolSummary],
+            toolResults: toolResultsList,
           } satisfies StoredToolMeta),
           createdAt: new Date(assistantCreatedAt),
         })
@@ -185,10 +204,10 @@ export async function POST(request: Request) {
           createdAt: assistantCreatedAt,
           usedModelId: saved.usedModelId ?? "local-vault",
           attachedImageUrl: null,
-          toolResults: [toolSummary],
+          toolResults: toolResultsList,
         },
         usedModelId: saved.usedModelId,
-        scheduleMutated: false,
+        scheduleMutated: Boolean(autoPlan),
         subjectsMutated: true,
       });
     }
@@ -309,6 +328,7 @@ ${JSON.stringify(compactResults, null, 2)}
 
 Hãy viết câu trả lời tiếng Việt ngắn gọn (3–5 dòng), rõ ràng, thân thiện:
 - Tóm tắt đúng dữ liệu thật từ JSON trên (KHÔNG bịa thêm giờ/môn không có trong JSON).
+- Nếu kết quả có \`grade.hasExamScore === false\`, BẮT BUỘC ghi rõ rằng vì chưa có điểm kiểm tra giữa kỳ nên hệ thống tạm ước tính từ nền 7.0 + điểm cộng (khuyên sinh viên nhập/chụp điểm giữa kỳ để tính chính xác tuyệt đối).
 - Nếu có \`overload.isOverloaded: true\`, nêu rõ số phút thiếu và gợi ý nhanh cách xử lý.
 - Kết bằng 1 câu động viên ngắn gọn.`,
             }),
@@ -347,7 +367,9 @@ Hãy viết câu trả lời tiếng Việt ngắn gọn (3–5 dòng), rõ ràn
 
     const scheduleMutated = collectedToolResults.some((t) => t.mutatedSchedule);
     const subjectsMutated = collectedToolResults.some(
-      (t) => t.toolName === "saveSubjectNote"
+      (t) =>
+        t.toolName === "saveSubjectNote" ||
+        t.toolName === "generateSubjectCramSheet"
     );
 
     return NextResponse.json({

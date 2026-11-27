@@ -33,6 +33,7 @@ export function TimetableUploadModal({
   const [blocks, setBlocks] = useState<OcrBlockDraft[]>([]);
   const [replaceExistingOcr, setReplaceExistingOcr] = useState(true);
   const [autoRescheduleConflicts, setAutoRescheduleConflicts] = useState(true);
+  const [autoSyncSubjects, setAutoSyncSubjects] = useState(true);
 
   if (!open) return null;
 
@@ -111,12 +112,16 @@ export function TimetableUploadModal({
         body: JSON.stringify({
           replaceExistingOcr,
           autoRescheduleConflicts,
+          autoSyncSubjects,
           blocks: selectedBlocks.map((b) => ({
             title: b.title,
             category: b.category,
             dayOfWeek: b.dayOfWeek,
             startTime: b.startTime,
             endTime: b.endTime,
+            room: b.room?.trim() || null,
+            lecturer: b.lecturer?.trim() || null,
+            code: b.code?.trim() || null,
           })),
         }),
       });
@@ -126,10 +131,16 @@ export function TimetableUploadModal({
       }
 
       const movedCount = json.rescheduleReport?.cancelledCount ?? 0;
+      const subjCreated = json.syncedSubjects?.createdCount ?? 0;
+      const subjUpdated = json.syncedSubjects?.updatedCount ?? 0;
+      const syncNote =
+        subjCreated + subjUpdated > 0
+          ? ` · Đồng bộ ${subjCreated} môn mới & cập nhật ${subjUpdated} môn (phòng/GV)`
+          : "";
       const msg =
         movedCount > 0
-          ? `Đã lưu ${json.insertedCount} khung giờ TKB và tự động dời ${movedCount} phiên tự học bị trùng!`
-          : `Đã lưu ${json.insertedCount} khung giờ TKB cố định vào lịch!`;
+          ? `Đã lưu ${json.insertedCount} khung TKB, dời ${movedCount} phiên trùng${syncNote}!`
+          : `Đã lưu ${json.insertedCount} khung TKB cố định${syncNote}!`;
 
       onSaved(msg);
       onClose();
@@ -250,7 +261,7 @@ export function TimetableUploadModal({
                   <thead className="bg-slate-50 text-slate-500 dark:bg-slate-800/70">
                     <tr>
                       <th className="w-8 px-2 py-2 text-center">Chọn</th>
-                      <th className="px-2 py-2">Môn học / Hoạt động</th>
+                      <th className="px-2 py-2">Môn học / Phòng / GV</th>
                       <th className="w-28 px-2 py-2">Thứ</th>
                       <th className="w-24 px-2 py-2">Bắt đầu</th>
                       <th className="w-24 px-2 py-2">Kết thúc</th>
@@ -272,17 +283,39 @@ export function TimetableUploadModal({
                             className="h-4 w-4 rounded accent-blue-600"
                           />
                         </td>
-                        <td className="px-2 py-1.5">
+                        <td className="space-y-1 px-2 py-1.5">
                           <input
                             type="text"
                             value={block.title}
                             onChange={(e) =>
                               updateBlock(block.id, { title: e.target.value })
                             }
-                            className="w-full rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700"
+                            className="w-full rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-xs font-semibold focus:border-blue-500 focus:outline-none dark:border-slate-700"
                           />
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={block.room ?? ""}
+                              onChange={(e) =>
+                                updateBlock(block.id, { room: e.target.value })
+                              }
+                              placeholder="Phòng (VD: C302)"
+                              className="w-28 rounded-md border border-slate-200 bg-slate-50/60 px-1.5 py-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800/50"
+                            />
+                            <input
+                              type="text"
+                              value={block.lecturer ?? ""}
+                              onChange={(e) =>
+                                updateBlock(block.id, {
+                                  lecturer: e.target.value,
+                                })
+                              }
+                              placeholder="Giảng viên"
+                              className="flex-1 rounded-md border border-slate-200 bg-slate-50/60 px-1.5 py-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800/50"
+                            />
+                          </div>
                           {block.note && (
-                            <p className="mt-0.5 text-[10px] text-slate-400">
+                            <p className="text-[10px] text-slate-400">
                               {block.note}
                             </p>
                           )}
@@ -350,6 +383,15 @@ export function TimetableUploadModal({
                     className="rounded accent-blue-600"
                   />
                   Thay thế TKB OCR trước đó
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={autoSyncSubjects}
+                    onChange={(e) => setAutoSyncSubjects(e.target.checked)}
+                    className="rounded accent-blue-600"
+                  />
+                  Tự đồng bộ sang Danh sách Môn học (kèm Phòng & Giảng viên)
                 </label>
                 <label className="flex items-center gap-2">
                   <input

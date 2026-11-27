@@ -6,6 +6,7 @@ import {
   Circle,
   Clock,
   Loader2,
+  Play,
   RefreshCw,
   Sparkles,
   Trash2,
@@ -21,12 +22,14 @@ interface SessionDetailModalProps {
   session: SessionDTO | null;
   onClose: () => void;
   onUpdated: (message?: string) => Promise<void>;
+  onStartFocus?: (session: SessionDTO) => void;
 }
 
 export function SessionDetailModal({
   session,
   onClose,
   onUpdated,
+  onStartFocus,
 }: SessionDetailModalProps) {
   const startParts = session ? toVNDateParts(session.startAt) : null;
   const endParts = session ? toVNDateParts(session.endAt) : null;
@@ -214,25 +217,40 @@ export function SessionDetailModal({
           )}
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleToggleComplete}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                isCompleted
-                  ? "border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                  : "bg-emerald-600 text-white hover:bg-emerald-700"
-              }`}
-            >
-              {busy ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : isCompleted ? (
-                <Circle className="h-3.5 w-3.5" />
-              ) : (
-                <CheckCircle2 className="h-3.5 w-3.5" />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!isCompleted && onStartFocus && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onStartFocus(session);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-blue-700"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  Vào học ngay
+                </button>
               )}
-              {isCompleted ? "Đánh dấu chưa xong" : "Hoàn thành phiên học"}
-            </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleToggleComplete}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                  isCompleted
+                    ? "border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    : "border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+                }`}
+              >
+                {busy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : isCompleted ? (
+                  <Circle className="h-3.5 w-3.5" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                )}
+                {isCompleted ? "Mở lại" : "Hoàn thành"}
+              </button>
+            </div>
 
             <div className="flex items-center gap-1.5">
               {!editing && (

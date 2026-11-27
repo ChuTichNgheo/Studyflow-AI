@@ -137,6 +137,9 @@ export interface OcrBlockDraft {
   dayOfWeek: number;
   startTime: string;
   endTime: string;
+  room?: string | null;
+  lecturer?: string | null;
+  code?: string | null;
   confidence: "high" | "medium" | "low";
   note?: string;
 }

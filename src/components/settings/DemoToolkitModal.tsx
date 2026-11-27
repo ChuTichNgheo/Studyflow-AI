@@ -68,8 +68,8 @@ export function DemoToolkitModal({
   const [browserSubscribed, setBrowserSubscribed] = useState(false);
   const [recentLogs, setRecentLogs] = useState<NotificationLogDTO[]>([]);
   const [scenario, setScenario] = useState<
-    "session_reminder" | "morning_brief" | "evening_checkin" | "demo_test"
-  >("session_reminder");
+    "session_reminder" | "class_prep" | "morning_brief" | "evening_checkin" | "demo_test"
+  >("class_prep");
   const [busyPush, setBusyPush] = useState(false);
   const [busyTest, setBusyTest] = useState(false);
   const [busyReset, setBusyReset] = useState(false);
@@ -330,6 +330,7 @@ export function DemoToolkitModal({
                     setScenario(
                       e.target.value as
                         | "session_reminder"
+                        | "class_prep"
                         | "morning_brief"
                         | "evening_checkin"
                         | "demo_test"
@@ -337,8 +338,11 @@ export function DemoToolkitModal({
                   }
                   className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-900"
                 >
+                  <option value="class_prep">
+                    🎒 Nhắc trước giờ lên lớp 30p (Bài tập & ảnh điểm cộng môn)
+                  </option>
                   <option value="session_reminder">
-                    ⏰ Nhắc trước giờ học (kèm câu AI chống trì hoãn)
+                    ⏰ Nhắc trước giờ tự học (bấm vào mở Focus Mode ngay)
                   </option>
                   <option value="morning_brief">
                     ☀️ Bản tin sáng 07:30 (tóm tắt lịch hôm nay)

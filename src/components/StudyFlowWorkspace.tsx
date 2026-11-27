@@ -14,10 +14,12 @@ import {
   X,
 } from "lucide-react";
 import { CalendarWorkspace } from "@/components/calendar/CalendarWorkspace";
+import { MissedSessionsBanner } from "@/components/calendar/MissedSessionsBanner";
 import { OverloadBanner } from "@/components/calendar/OverloadBanner";
 import { SessionDetailModal } from "@/components/calendar/SessionDetailModal";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { TimetableUploadModal } from "@/components/chat/TimetableUploadModal";
+import { FocusSessionModal } from "@/components/focus/FocusSessionModal";
 import {
   PanicRescheduleDialog,
   type OverloadAdviceDTO,
@@ -61,6 +63,7 @@ export function StudyFlowWorkspace({
   const [lightboxPhoto, setLightboxPhoto] = useState<LightboxPhotoPayload | null>(null);
 
   const [selectedSession, setSelectedSession] = useState<SessionDTO | null>(null);
+  const [focusSession, setFocusSession] = useState<SessionDTO | null>(null);
   const [timetableModalOpen, setTimetableModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [rescheduleModalOpen, setRescheduleModalOpen] = useState(false);
@@ -94,10 +97,28 @@ export function StudyFlowWorkspace({
       setInstallPromptEvent(e as BeforeInstallPromptEvent);
     };
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
+
+    // Tự mở Focus Mode (`/?focus=<sessionId>`) hoặc Kho Môn học (`/?subject=<subjectId>`) khi bấm thông báo Web Push
+    const params = new URLSearchParams(window.location.search);
+    const focusId = params.get("focus");
+    const subjectParamId = params.get("subject");
+    if (focusId) {
+      const target = initialSchedule.sessions.find((s) => s.id === focusId);
+      if (target) {
+        setFocusSession(target);
+      }
+      window.history.replaceState({}, "", "/");
+    } else if (subjectParamId) {
+      setSelectedSubjectId(subjectParamId);
+      setRightView("subjects");
+      setMobileTab("subjects");
+      window.history.replaceState({}, "", "/");
+    }
+
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
     };
-  }, []);
+  }, [initialSchedule.sessions]);
 
   const showToast = useCallback((text: string) => {
     setToast(text);
@@ -394,6 +415,13 @@ export function StudyFlowWorkspace({
             </div>
           ) : (
             <>
+              <MissedSessionsBanner
+                sessions={schedule.sessions}
+                onRescued={async (msg) => {
+                  await Promise.all([refreshSchedule(), refreshMessages()]);
+                  showToast(msg);
+                }}
+              />
               {!overloadBannerDismissed && (
                 <OverloadBanner
                   atRiskGoals={atRiskGoals}
@@ -509,7 +537,7 @@ export function StudyFlowWorkspace({
         open={timetableModalOpen}
         onClose={() => setTimetableModalOpen(false)}
         onSaved={async (summaryMsg) => {
-          await refreshSchedule();
+          await Promise.all([refreshSchedule(), refreshSubjects()]);
           showToast(summaryMsg);
         }}
       />
@@ -532,6 +560,21 @@ export function StudyFlowWorkspace({
         onUpdated={async (msg) => {
           await refreshSchedule();
           if (msg) showToast(msg);
+        }}
+        onStartFocus={(sess) => setFocusSession(sess)}
+      />
+
+      <FocusSessionModal
+        key={focusSession?.id ?? "focus-closed"}
+        session={focusSession}
+        onClose={() => setFocusSession(null)}
+        onCompletedSession={async (sess) => {
+          await refreshSchedule();
+          showToast(`Tuyệt vời! Bạn đã hoàn thành phiên "${sess.taskTitle}"!`);
+        }}
+        onAutoRescued={async (msg) => {
+          await Promise.all([refreshSchedule(), refreshMessages()]);
+          showToast(msg);
         }}
       />
     </div>

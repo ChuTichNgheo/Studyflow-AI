@@ -4,21 +4,23 @@
 > **Cập nhật lần cuối:** 2026-11-27
 
 ## 1. Trạng thái hiện tại
-- **Giai đoạn:** **Hoàn tất MVP (Phase 1 → Phase 4) + Tính năng mở rộng Smart Subject Vault (Danh sách Môn học & Kho ảnh minh chứng AI)**.
-- **Kiểm chứng mới nhất:** `drizzle-kit push` OK (**10 bảng SQLite**), `vitest` **6/6 pass**, `tsc --noEmit` **0 lỗi**, `next build` thành công 0 cảnh báo (**19 API Route + `/manifest.webmanifest`**).
-- **Môi trường:** `.env.local` có sẵn API key Gemini Free Tier + VAPID keys; dùng 2-phase Tool Calling (`maxSteps: 1` → tóm tắt text) trên pool Gemini 3.x.
+- **Giai đoạn:** **HOÀN TẤT TRỌN BỘ PHASE 1 → PHASE 6 (6A–6C)** — Sản phẩm **StudyFlow AI** đạt chuẩn Zero-Friction toàn diện, sẵn sàng demo hội đồng LHU hoặc mở rộng thêm mảng Hoạt động ngoại khóa / Điểm rèn luyện (Phase 7 nếu user chọn).
+- **Kiểm chứng mới nhất:** `vitest` **11/11 pass**, `tsc --noEmit` **0 lỗi**, `worker/index.ts` (`WORKER_SMOKE_OK`).
+- **Môi trường:** `.env.local` có API key Gemini Free Tier + VAPID keys; 2-phase Tool Calling (`maxSteps: 1`) trên pool Gemini 3.x.
 
-## 2. Toàn bộ tính năng đã hoàn thiện
-- [x] **Phase 1 — Foundation & Deterministic Engine:** Next.js 15, Drizzle SQLite (10 bảng), Deterministic Scheduler (`src/lib/scheduler/`) 0% trùng lịch + stress test 60 kịch bản.
-- [x] **Phase 2 — AI Đa phương thức & Split-View UI:** 6 AI Tools (lập kế hoạch, lịch bận, dời lịch, tra lịch, lưu ghi chú môn, tra cứu kho môn), OCR ảnh TKB, Voice `vi-VN`, Custom Week/Day Calendar Grid.
-- [x] **Phase 3 — Auto-Reschedule 1 chạm & Overload Guard:** `POST /api/schedule/reschedule` (5 kịch bản), `overload-advisor.ts`, `PanicRescheduleDialog` (Diff Trước/Sau), `OverloadBanner`.
-- [x] **Phase 4 — PWA, Web Push Worker, `.ics` & Demo Toolkit:** `manifest.ts`, icon PNG, `public/sw.js`, Web Push idempotent + `worker/index.ts` (`node-cron` + `concurrently`), xuất `.ics`, Demo Reset & `DemoToolkitModal`.
-- [x] **Smart Subject Vault & UI Declutter:** Bảng `subjects` & `subject_items`, lưu ảnh cục bộ (`/api/uploads/*`), luồng 2 tầng gọn gàng (**Chọn thẻ Môn học → Xem từng tab Điểm cộng / Ảnh bảng / Bài tập / Điểm KT / Tài liệu**), quăng/dán `Ctrl+V`/kéo thả ảnh vào Chat AI tự nhận môn & tóm tắt Vision, hỏi Voice/Chat tìm ảnh hiện ngay ảnh thu nhỏ + **Global Lightbox** phóng to ngay trong Chat, render markdown in đậm chuẩn và gom thanh Mục tiêu trên Lịch thành dropdown 1 dòng.
+## 2. Toàn bộ các giai đoạn đã hoàn tất
+- [x] **Phase 1–4 (MVP đầy đủ):** Next.js 15, Drizzle SQLite (10 bảng), Deterministic Scheduler (0% trùng + stress test 60 kịch bản), AI Tools + OCR TKB + Voice `vi-VN`, Auto-Reschedule 1 chạm + Overload Advisor, PWA + Web Push Worker (`node-cron` + `concurrently`) + `.ics` + Demo Reset.
+- [x] **Smart Subject Vault & UI Declutter:** Môn học 2 tầng, quăng/dán `Ctrl+V` ảnh vào Chat AI tự nhận môn & tóm tắt Vision, Global Lightbox phóng to ảnh từ Chat/Voice, dropdown Mục tiêu 1 dòng.
+- [x] **Phase 5 (5A–5D):** `AI Cram Sheet`, `Trợ lý Tính điểm Quá trình` (`grades.ts`), `Focus Mode "Vào học ngay"` (`/?focus=`), `Proactive Class Prep` (`worker/index.ts` nhắc trước giờ lên lớp 30p + `/?subject=`).
+- [x] **Phase 6 (6A–6C — Zero-Friction Automation):**
+  - **6A:** Quét ảnh TKB tự trích Phòng/Giảng viên/Mã môn & đồng bộ thẳng sang `subjects`.
+  - **6B:** Ảnh đề bài / tin nhắn Zalo có deadline quăng vào Chat → vừa cất vào môn, vừa tự chạy Deterministic Scheduler xếp lịch 0% trùng trong 1 bước.
+  - **6C:** `MissedSessionsBanner` 1 chạm xếp bù phiên lỡ ở quá khứ + Bản tin sáng 07:30 trong `worker/index.ts` tự báo gộp số phiên bị lỡ hôm qua.
 
-## 3. Bước tiếp theo tùy chọn
-1. Khởi động lại `npm.cmd run dev` và test thực tế tính năng quăng/dán ảnh vào Chat AI + mở tab **Môn học & Kho ảnh**.
-2. Hỗ trợ viết **Hồ sơ Báo cáo PDF (CLO 3)**, **Slide thuyết trình & bộ câu hỏi phản biện (CLO 1)** hoặc tinh chỉnh thêm tính năng.
+## 3. Hướng mở rộng tiếp theo (Chờ user chọn)
+- Ý tưởng **Hoạt động bên ngoài của trường (ĐRL / Hội thảo / CLB / Sự kiện Khoa)**: Bóc ảnh Poster sự kiện tự né lịch, Kho minh chứng Điểm Rèn Luyện (`ĐRL Tracker`), và Mô phỏng Dry-Run *"Đi sự kiện này có bị trễ deadline đồ án không?"*.
+- Hoặc chuyển sang **Hồ sơ Báo cáo PDF (CLO 3)** & **Slide thuyết trình + phản biện (CLO 1 & 4)**.
 
 ## 4. Lưu ý môi trường Windows
 - Node.js **v22.14.0**; dùng `npm.cmd` / `npx.cmd` trong PowerShell 5.1; chạy cả Web + Worker bằng `npm.cmd run dev`.
-- Khi chạy `next build` kiểm thử mà user đang mở `next dev`, LUÔN đặt `$env:NEXT_DIST_DIR='.next-verify'` (và xóa `.next-verify` sau đó) để không ghi đè `.next` làm mất hydration của `next dev`!
+- Luôn dùng `$env:NEXT_DIST_DIR='.next-verify'` khi chạy `next build` kiểm thử để không phá `.next` của server dev đang chạy.

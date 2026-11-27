@@ -8,6 +8,8 @@ import {
   findOrCreateSubjectByName,
   normalizeVietnameseText,
 } from "./subject-vault";
+import { generateCramSheetForSubject } from "./cram-sheet";
+import { computeSubjectGradeSummary } from "@/lib/subjects/grades";
 import {
   computeReschedulePlan,
   formatVNRange,
@@ -622,6 +624,100 @@ export function buildStudyFlowTools(
           mutatedSchedule: false,
           title: "Đã tra cứu Kho môn học & Minh chứng",
           summary: `Tìm thấy ${matchedItems.length} mục phù hợp trên ${allSubjects.length} môn học`,
+          data: payload,
+        });
+
+        return payload;
+      },
+    }),
+
+    generateSubjectCramSheet: tool({
+      description:
+        "Tổng hợp Đề cương ôn thi cô đọng (AI Cram Sheet) từ toàn bộ ảnh bảng, bài tập và điểm cộng đã lưu của một môn học, đồng thời lưu luôn vào mục Tài liệu của môn đó.",
+      parameters: z.object({
+        subjectName: z
+          .string()
+          .min(1)
+          .max(100)
+          .describe("Tên môn học cần tổng hợp đề cương (VD: Toán rời rạc)"),
+      }),
+      execute: async ({ subjectName }) => {
+        const res = await generateCramSheetForSubject({
+          subjectName,
+          saveToVault: true,
+        });
+
+        const payload = {
+          ok: true,
+          subjectId: res.subjectId,
+          subjectName: res.subjectName,
+          subjectColor: res.subjectColor,
+          sourceItemCount: res.sourceItemCount,
+          cramSheet: res.cramSheet,
+        };
+
+        collectedResults.push({
+          toolName: "generateSubjectCramSheet",
+          ok: true,
+          mutatedSchedule: false,
+          title: `Đề cương ôn thi: ${res.subjectName}`,
+          summary: `Tổng hợp từ ${res.sourceItemCount} minh chứng · ${res.cramSheet.keyFormulas.length} công thức & ${res.cramSheet.coreTopics.length} chủ đề trọng tâm (đã lưu vào Kho môn)`,
+          data: payload,
+        });
+
+        return payload;
+      },
+    }),
+
+    calculateSubjectGradeProgress: tool({
+      description:
+        "Tính toán chính xác (100% tất định) tổng điểm cộng, điểm quá trình ước tính và số điểm thi cuối kỳ tối thiểu cần đạt để Qua môn (4.0), Khá (7.0) hoặc Giỏi (8.5) cho một môn học dựa trên kho minh chứng đã lưu.",
+      parameters: z.object({
+        subjectName: z
+          .string()
+          .min(1)
+          .max(100)
+          .describe("Tên môn học cần tính điểm (VD: Toán rời rạc)"),
+        processWeightPercent: z
+          .number()
+          .int()
+          .min(10)
+          .max(70)
+          .default(40)
+          .describe("Tỷ trọng % điểm quá trình (mặc định 40% quá trình - 60% cuối kỳ)"),
+      }),
+      execute: async ({ subjectName, processWeightPercent }) => {
+        const { subject } = findOrCreateSubjectByName(subjectName);
+        const items = db
+          .select()
+          .from(subjectItems)
+          .where(eq(subjectItems.subjectId, subject.id))
+          .all();
+
+        const grade = computeSubjectGradeSummary(
+          items.map((i) => ({
+            id: i.id,
+            title: i.title,
+            category: i.category,
+            scoreValue: i.scoreValue,
+          })),
+          { processWeight: processWeightPercent / 100 }
+        );
+
+        const payload = {
+          ok: true,
+          subjectId: subject.id,
+          subjectName: subject.name,
+          subjectColor: subject.color,
+          grade,
+        };
+
+        collectedResults.push({
+          toolName: "calculateSubjectGradeProgress",
+          ok: true,
+          mutatedSchedule: false,
+          title: `Tổng kết điểm: ${subject.name}`,
+          summary: `Điểm cộng +${grade.bonusTotal} (${grade.bonusCount} lần) · QT ước tính ${grade.estimatedProcessScore}/10 (${Math.round(grade.processWeight * 100)}/${Math.round(grade.finalWeight * 100)})`,
           data: payload,
         });
 

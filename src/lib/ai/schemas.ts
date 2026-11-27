@@ -127,11 +127,29 @@ export const timetableOcrBlockSchema = z.object({
     .describe("0=Chủ nhật, 1=Thứ 2, 2=Thứ 3, 3=Thứ 4, 4=Thứ 5, 5=Thứ 6, 6=Thứ 7"),
   startTime: z.string().regex(hhmmRegex).describe("Giờ bắt đầu HH:mm"),
   endTime: z.string().regex(hhmmRegex).describe("Giờ kết thúc HH:mm"),
+  room: z
+    .string()
+    .max(50)
+    .nullable()
+    .optional()
+    .describe("Phòng học nếu có trên ảnh TKB (VD: C302, B204, Lab A105)"),
+  lecturer: z
+    .string()
+    .max(80)
+    .nullable()
+    .optional()
+    .describe("Tên giảng viên nếu có trên ảnh TKB"),
+  code: z
+    .string()
+    .max(30)
+    .nullable()
+    .optional()
+    .describe("Mã môn học nếu có trên ảnh TKB"),
   confidence: z
     .enum(["high", "medium", "low"])
     .default("high")
     .describe("Mức độ tự tin khi đọc từ ảnh"),
-  note: z.string().max(120).optional().describe("Phòng học hoặc ghi chú tiết học nếu thấy"),
+  note: z.string().max(120).optional().describe("Ghi chú tiết học hoặc nhóm lớp nếu thấy"),
 });
 
 export const timetableOcrOutputSchema = z.object({

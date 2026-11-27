@@ -3,13 +3,15 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { fixedBlocks } from "@/db/schema";
+import { fixedBlocks, subjects } from "@/db/schema";
 import { hhmmRegex } from "@/lib/ai/schemas";
+import { findOrCreateSubjectByName } from "@/lib/ai/subject-vault";
 import { executeRescheduleAndPersist } from "@/lib/ai/tools";
 
 const bulkFixedBlocksSchema = z.object({
   replaceExistingOcr: z.boolean().default(true),
   autoRescheduleConflicts: z.boolean().default(true),
+  autoSyncSubjects: z.boolean().default(true),
   blocks: z
     .array(
       z.object({
@@ -18,6 +20,9 @@ const bulkFixedBlocksSchema = z.object({
         dayOfWeek: z.number().int().min(0).max(6),
         startTime: z.string().regex(hhmmRegex),
         endTime: z.string().regex(hhmmRegex),
+        room: z.string().trim().max(50).nullable().optional(),
+        lecturer: z.string().trim().max(80).nullable().optional(),
+        code: z.string().trim().max(30).nullable().optional(),
       })
     )
     .min(1, "Cần chọn ít nhất 1 khung giờ để lưu"),
@@ -57,6 +62,31 @@ export async function POST(request: Request) {
       tx.insert(fixedBlocks).values(createdRows).run();
     });
 
+    // Tự động đồng bộ thẳng môn học + phòng học + giảng viên + mã môn vào bảng `subjects`
+    let syncedSubjects = { createdCount: 0, updatedCount: 0 };
+    if (parsed.data.autoSyncSubjects) {
+      for (const b of parsed.data.blocks) {
+        if (b.category !== "class") continue;
+        const { subject, createdNew } = findOrCreateSubjectByName(b.title);
+        if (createdNew) syncedSubjects.createdCount++;
+
+        const patch: Partial<typeof subjects.$inferInsert> = {};
+        if (b.room && b.room !== subject.room) patch.room = b.room;
+        if (b.lecturer && b.lecturer !== subject.lecturer) {
+          patch.lecturer = b.lecturer;
+        }
+        if (b.code && b.code !== subject.code) patch.code = b.code;
+
+        if (Object.keys(patch).length > 0) {
+          db.update(subjects)
+            .set(patch)
+            .where(eq(subjects.id, subject.id))
+            .run();
+          if (!createdNew) syncedSubjects.updatedCount++;
+        }
+      }
+    }
+
     let rescheduleReport = null;
     if (parsed.data.autoRescheduleConflicts) {
       rescheduleReport = await executeRescheduleAndPersist("affected_only", nowMs);
@@ -66,6 +96,7 @@ export async function POST(request: Request) {
       {
         insertedCount: createdRows.length,
         items: createdRows,
+        syncedSubjects,
         rescheduleReport,
       },
       { status: 201 }

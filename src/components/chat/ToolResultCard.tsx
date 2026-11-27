@@ -45,6 +45,21 @@ interface OverloadPayload {
   suggestions?: string[];
 }
 
+interface GradeTargetRow {
+  label: string;
+  gradeLetter: string;
+  targetTotal: number;
+  statusText: string;
+  achievable: boolean;
+}
+
+interface GradePayload {
+  bonusTotal?: number;
+  estimatedProcessScore?: number;
+  assumptionNote?: string | null;
+  targets?: GradeTargetRow[];
+}
+
 interface ToolResultCardProps {
   result: ToolResultDTO;
   onOpenSubject?: (subjectId: string) => void;
@@ -70,7 +85,11 @@ export function ToolResultCard({
   const isSubjectTool =
     result.toolName === "saveSubjectImage" ||
     result.toolName === "saveSubjectNote" ||
-    result.toolName === "searchSubjectVault";
+    result.toolName === "searchSubjectVault" ||
+    result.toolName === "generateSubjectCramSheet" ||
+    result.toolName === "calculateSubjectGradeProgress";
+
+  const gradeData = data.grade as GradePayload | undefined;
 
   const savedImagePath =
     typeof data.imagePath === "string" ? data.imagePath : null;
@@ -232,6 +251,38 @@ export function ToolResultCard({
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Bảng mốc điểm thi cuối kỳ cần đạt (Chặng 5B) */}
+      {gradeData?.targets && gradeData.targets.length > 0 && (
+        <div className="mt-2 space-y-1.5 border-t border-slate-200/80 pt-2 dark:border-slate-700/70">
+          <div className="grid grid-cols-3 gap-1.5">
+            {gradeData.targets.map((t) => (
+              <div
+                key={t.label}
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-center dark:border-slate-700 dark:bg-slate-950"
+              >
+                <p className="text-[10px] text-slate-500">
+                  {t.label} ({t.targetTotal.toFixed(1)})
+                </p>
+                <p
+                  className={`mt-0.5 font-mono text-[11px] font-bold ${
+                    t.achievable
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400"
+                  }`}
+                >
+                  {t.statusText}
+                </p>
+              </div>
+            ))}
+          </div>
+          {gradeData.assumptionNote && (
+            <p className="text-[10px] text-slate-400">
+              {gradeData.assumptionNote}
+            </p>
+          )}
         </div>
       )}
 

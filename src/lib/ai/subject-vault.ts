@@ -2,10 +2,27 @@ import crypto from "node:crypto";
 import { generateObject } from "ai";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { subjectItems, subjects, type Subject } from "@/db/schema";
-import { isApiKeyConfigured, withModelFallback } from "./provider";
+import { db, getOrCreatePreferences, toSchedulerPreferences } from "@/db";
+import {
+  fixedBlocks,
+  goals,
+  studySessions,
+  subjectItems,
+  subjects,
+  tasks,
+  type Subject,
+} from "@/db/schema";
+import {
+  DAY_MS,
+  addDaysVN,
+  formatVNRange,
+  fromVNDateTime,
+  planTasksDeterministically,
+  toVNDateParts,
+  type OverloadReport,
+} from "@/lib/scheduler";
 import { saveSubjectImageFile } from "@/lib/storage/uploads";
+import { isApiKeyConfigured, withModelFallback } from "./provider";
 
 export type SubjectItemCategory =
   | "bonus_point"
@@ -24,6 +41,16 @@ const SUBJECT_PALETTE = [
   "#4f46e5", // Indigo
 ];
 
+const DAY_NAMES_VN = [
+  "Chủ Nhật",
+  "Thứ Hai",
+  "Thứ Ba",
+  "Thứ Tư",
+  "Thứ Năm",
+  "Thứ Sáu",
+  "Thứ Bảy",
+];
+
 export const subjectImageAnalysisSchema = z.object({
   matchedSubjectName: z
     .string()
@@ -35,7 +62,7 @@ export const subjectImageAnalysisSchema = z.object({
   category: z
     .enum(["bonus_point", "board_note", "homework", "exam_score", "resource"])
     .describe(
-      "bonus_point: điểm cộng / chụp bài làm trên bảng lấy điểm; board_note: ảnh chụp bảng công thức / slide bài giảng; homework: đề bài tập / bài về nhà; exam_score: bài kiểm tra / bảng điểm; resource: tài liệu / đề cương / ghi chú khác"
+      "bonus_point: điểm cộng / chụp bài làm trên bảng lấy điểm; board_note: ảnh chụp bảng công thức / slide bài giảng; homework: đề bài tập / bài về nhà / thông báo nộp bài; exam_score: bài kiểm tra / bảng điểm; resource: tài liệu / đề cương / lịch thi / ghi chú khác"
     ),
   title: z
     .string()
@@ -46,19 +73,78 @@ export const subjectImageAnalysisSchema = z.object({
     .string()
     .max(500)
     .describe(
-      "Tóm tắt nội dung chính nhìn thấy trong ảnh (bài toán, công thức, chữ viết trên bảng, điểm số hoặc xác nhận của thầy/cô) để sinh viên tìm kiếm lại bằng từ khóa"
+      "Tóm tắt nội dung chính nhìn thấy trong ảnh (bài toán, công thức, đề bài tập, hạn nộp, lịch thi, điểm số hoặc xác nhận của thầy/cô)"
     ),
   scoreValue: z
     .string()
     .max(30)
     .nullable()
     .optional()
-    .describe("Điểm số hoặc điểm cộng thấy trong ảnh / lời nhắn (VD: '+1', '+0.5', '9.5/10'), nếu không có thì null"),
+    .describe(
+      "Điểm số hoặc điểm cộng thấy trong ảnh / lời nhắn (VD: '+1', '+0.5', '9.5/10'), nếu không có thì null"
+    ),
   tags: z
     .array(z.string().max(40))
     .max(6)
     .describe("3-6 từ khóa ngắn tiếng Việt giúp tìm nhanh ảnh này"),
+  actionableDeadline: z
+    .object({
+      shouldAutoSchedule: z
+        .boolean()
+        .describe(
+          "CHỈ đặt true nếu ảnh hoặc lời nhắn là ĐỀ BÀI TẬP CẦN LÀM, THÔNG BÁO ZALO CÓ HẠN NỘP / LỊCH THI SẮP TỚI, hoặc sinh viên yêu cầu xếp lịch. Đặt FALSE đối với ảnh điểm cộng đã làm xong, bài kiểm tra đã chấm điểm, hoặc ảnh bảng lý thuyết bình thường!"
+        ),
+      goalTitle: z
+        .string()
+        .max(120)
+        .optional()
+        .describe("Tên mục tiêu ngắn gọn để xếp lên lịch (VD: Làm bài tập chương 4 Toán rời rạc)"),
+      deadlineDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullable()
+        .optional()
+        .describe("Ngày hạn nộp hoặc ngày thi YYYY-MM-DD (tính từ hôm nay)"),
+      deadlineTime: z
+        .string()
+        .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+        .nullable()
+        .optional()
+        .describe("Giờ hạn chót HH:mm (mặc định 22:00 nếu không ghi rõ)"),
+      priority: z.enum(["high", "medium", "low"]).default("high"),
+      estimatedTasks: z
+        .array(
+          z.object({
+            title: z.string().min(2).max(120),
+            estimatedMinutes: z.number().int().min(30).max(240),
+            difficulty: z.enum(["easy", "medium", "hard"]).default("medium"),
+          })
+        )
+        .max(5)
+        .optional()
+        .describe("1-4 đầu việc nhỏ cần làm trước hạn chót"),
+    })
+    .nullable()
+    .optional(),
 });
+
+export interface AutoScheduledPhotoPlan {
+  goalId: string;
+  goalTitle: string;
+  goalColor: string;
+  deadline: string;
+  tasksCount: number;
+  sessionsCreated: number;
+  totalMinutesScheduled: number;
+  daysUsed: number;
+  invariantValid: boolean;
+  overload: OverloadReport;
+  previewSlots: Array<{
+    taskTitle: string;
+    range: string;
+    durationMinutes: number;
+  }>;
+}
 
 export function normalizeVietnameseText(input: string): string {
   return input
@@ -85,9 +171,7 @@ export function findOrCreateSubjectByName(rawName: string): {
   subject: Subject;
   createdNew: boolean;
 } {
-  const cleanedName = rawName
-    .replace(/^(môn|mon)\s+/i, "")
-    .trim();
+  const cleanedName = rawName.replace(/^(môn|mon)\s+/i, "").trim();
   const targetNorm = normalizeVietnameseText(cleanedName);
   const allSubjects = db
     .select()
@@ -95,13 +179,11 @@ export function findOrCreateSubjectByName(rawName: string): {
     .orderBy(asc(subjects.createdAt))
     .all();
 
-  // 1. Khớp chính xác (không phân biệt dấu/hoa thường)
   const exact = allSubjects.find(
     (s) => normalizeVietnameseText(s.name) === targetNorm
   );
   if (exact) return { subject: exact, createdNew: false };
 
-  // 2. Khớp chứa nhau (VD: "toan" khớp "Toán rời rạc" nếu chỉ có 1 môn toán)
   if (targetNorm.length >= 2) {
     const partialMatches = allSubjects.filter((s) => {
       const sNorm = normalizeVietnameseText(s.name);
@@ -112,7 +194,6 @@ export function findOrCreateSubjectByName(rawName: string): {
     }
   }
 
-  // 3. Tự tạo môn học mới
   const finalName = cleanedName || "Môn học chung";
   const newSubject: Subject = {
     id: crypto.randomUUID(),
@@ -140,13 +221,26 @@ function inferCategoryFromText(text: string): SubjectItemCategory {
   ) {
     return "bonus_point";
   }
-  if (norm.includes("kiem tra") || norm.includes("diem thi") || norm.includes("giua ky")) {
+  if (
+    norm.includes("kiem tra") ||
+    norm.includes("diem thi") ||
+    norm.includes("giua ky")
+  ) {
     return "exam_score";
   }
-  if (norm.includes("bai tap") || norm.includes("de bai") || norm.includes("deadline")) {
+  if (
+    norm.includes("bai tap") ||
+    norm.includes("de bai") ||
+    norm.includes("deadline") ||
+    norm.includes("nop bai")
+  ) {
     return "homework";
   }
-  if (norm.includes("tai lieu") || norm.includes("de cuong") || norm.includes("link")) {
+  if (
+    norm.includes("tai lieu") ||
+    norm.includes("de cuong") ||
+    norm.includes("link")
+  ) {
     return "resource";
   }
   return "board_note";
@@ -159,7 +253,10 @@ export async function analyzeAndSaveSubjectImage(params: {
   explicitCategory?: SubjectItemCategory | null;
   explicitTitle?: string | null;
   explicitScoreValue?: string | null;
+  autoScheduleIfDetected?: boolean;
 }) {
+  const nowMs = Date.now();
+  const vnNow = toVNDateParts(nowMs);
   const saved = await saveSubjectImageFile(params.file);
   const allSubjects = db
     .select()
@@ -184,6 +281,7 @@ export async function analyzeAndSaveSubjectImage(params: {
       "Đã lưu ảnh gốc vào kho môn học để tra cứu nhanh.",
     scoreValue: params.explicitScoreValue?.trim() || null,
     tags: ["ảnh minh chứng"],
+    actionableDeadline: null,
   };
 
   let usedModelId: string | null = null;
@@ -210,17 +308,20 @@ export async function analyzeAndSaveSubjectImage(params: {
                 content: [
                   {
                     type: "text",
-                    text: `Bạn là trợ lý phân loại kho ảnh học tập cho sinh viên đại học.
+                    text: `Bạn là trợ lý phân loại kho ảnh học tập & tự động phát hiện deadline cho sinh viên ĐH Lạc Hồng (LHU).
+Thời gian hiện tại: **${DAY_NAMES_VN[vnNow.dayOfWeek]}, ngày ${vnNow.dateStr} lúc ${vnNow.timeStr}** (giờ Việt Nam).
 Sinh viên vừa gửi ảnh kèm yêu cầu: "${params.userInstruction || "Lưu ảnh học tập này"}"
 ${explicitSubject ? `Sinh viên đã chọn sẵn môn: "${explicitSubject.name}".` : ""}
 
 Danh sách môn học hiện có của sinh viên:
 ${subjectListStr}
 
-Hãy quan sát kỹ ảnh (bảng viết, vở, bài kiểm tra, điểm cộng, đề bài, slide...) và trả về JSON phân loại chuẩn xác:
-- Nếu sinh viên nhắc "môn toán" và danh sách có "Toán rời rạc" (hoặc môn toán tương ứng), hãy ưu tiên trả về đúng tên môn trong danh sách. Nếu họ nói rõ một tên môn mới khác (VD: "Giải tích 1"), trả về tên môn mới đó.
-- Nếu là chụp bài làm trên bảng để lấy điểm / minh chứng điểm cộng -> chọn category = "bonus_point".
-- Trích xuất gọn nội dung chính / công thức / điểm số trong ảnh vào \`aiSummary\` & \`scoreValue\` để sinh viên dễ tìm lại khi giảng viên cần kiểm tra.`,
+Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nhắn Zalo lớp, đề bài tập, thông báo lịch thi, bài kiểm tra, điểm cộng, slide...) và trả về JSON chuẩn xác:
+1. Nếu sinh viên nhắc "môn toán" và danh sách có "Toán rời rạc" (hoặc môn toán tương ứng), ưu tiên khớp đúng tên môn trong danh sách.
+2. Nếu là chụp bài đã lên bảng lấy điểm cộng -> \`category = "bonus_point"\`, \`actionableDeadline.shouldAutoSchedule = false\`.
+3. **QUAN TRỌNG (Tự động xếp lịch từ ảnh Đề bài / Zalo / Lịch thi):**
+   - Nếu ảnh hoặc lời nhắn là **đề bài tập cần nộp**, **ảnh thông báo Zalo về bài tập/đồ án**, hoặc **thông báo lịch kiểm tra/thi sắp tới** (VD: "nộp thứ 5 tuần sau", "kiểm tra chương 4 ngày 03/12"): đặt \`actionableDeadline.shouldAutoSchedule = true\`, tính chính xác \`deadlineDate\` (YYYY-MM-DD từ hôm nay ${vnNow.dateStr}) và rã 1–4 đầu việc ngắn gọn trong \`estimatedTasks\`!
+   - Ngược lại với ảnh điểm cộng đã làm xong, bảng điểm đã chấm, hoặc ảnh công thức lý thuyết không có bài tập -> đặt \`actionableDeadline.shouldAutoSchedule = false\`.`,
                   },
                   {
                     type: "image",
@@ -244,7 +345,6 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, bài kiểm tra, điểm cộng,
     }
   }
 
-  // Nếu người dùng đã chỉ định rõ môn/nhóm/tiêu đề từ UI thì ưu tiên lựa chọn tường minh của họ
   const target = explicitSubject
     ? { subject: explicitSubject, createdNew: false }
     : findOrCreateSubjectByName(analysis.matchedSubjectName);
@@ -254,7 +354,7 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, bài kiểm tra, điểm cộng,
   const finalScore =
     params.explicitScoreValue?.trim() || analysis.scoreValue || null;
 
-  const now = new Date();
+  const now = new Date(nowMs);
   const itemRow = {
     id: crypto.randomUUID(),
     subjectId: target.subject.id,
@@ -271,7 +371,6 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, bài kiểm tra, điểm cộng,
 
   db.insert(subjectItems).values(itemRow).run();
 
-  // Lấy bản mới nhất của subject
   const freshSubject =
     db
       .select()
@@ -279,10 +378,148 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, bài kiểm tra, điểm cộng,
       .where(eq(subjects.id, target.subject.id))
       .get() ?? target.subject;
 
+  // ===========================================================================
+  // CHẶNG 6B: Tự động chạy Deterministic Scheduler nếu ảnh là Đề bài / Lịch thi có hạn nộp!
+  // ===========================================================================
+  let autoScheduledPlan: AutoScheduledPhotoPlan | null = null;
+  const dl = analysis.actionableDeadline;
+
+  if (params.autoScheduleIfDetected && dl?.shouldAutoSchedule) {
+    const defaultDate = addDaysVN(vnNow.dateStr, 4);
+    const chosenDate = dl.deadlineDate || defaultDate;
+    const chosenTime = dl.deadlineTime || "22:00";
+
+    let deadlineAt = fromVNDateTime(chosenDate, chosenTime);
+    if (deadlineAt <= nowMs + 60 * 60 * 1000) {
+      // Nếu ngày đọc ra bị sát/quá khứ -> tự đẩy an toàn +3 ngày
+      deadlineAt = fromVNDateTime(addDaysVN(vnNow.dateStr, 3), "22:00");
+    }
+
+    const goalId = crypto.randomUUID();
+    const goalTitle =
+      dl.goalTitle?.trim() || `${finalTitle} (${freshSubject.name})`;
+    const goalColor = freshSubject.color || "#2563eb";
+    const priority = dl.priority ?? "high";
+
+    const rawSubtasks =
+      dl.estimatedTasks && dl.estimatedTasks.length > 0
+        ? dl.estimatedTasks
+        : [
+            {
+              title: `Hoàn thành: ${finalTitle}`,
+              estimatedMinutes: 90,
+              difficulty: "medium" as const,
+            },
+          ];
+
+    const taskRows = rawSubtasks.map((st, idx) => ({
+      id: crypto.randomUUID(),
+      goalId,
+      title: st.title,
+      description: `Tự động tạo từ ảnh lưu trong môn ${freshSubject.name}`,
+      estimatedMinutes: st.estimatedMinutes,
+      orderIndex: idx,
+      difficulty: st.difficulty,
+      status: "todo" as const,
+      createdAt: now,
+    }));
+
+    const pref = await getOrCreatePreferences();
+    const allFixed = db.select().from(fixedBlocks).all();
+    const existingSessions = db
+      .select()
+      .from(studySessions)
+      .where(eq(studySessions.status, "scheduled"))
+      .all();
+
+    const plan = planTasksDeterministically({
+      nowMs,
+      preferences: toSchedulerPreferences(pref),
+      fixedBlocks: allFixed,
+      existingSessions: existingSessions.map((s) => ({
+        id: s.id,
+        taskId: s.taskId,
+        goalId: s.goalId,
+        startAt: s.startAt.getTime(),
+        endAt: s.endAt.getTime(),
+        status: s.status,
+      })),
+      tasks: taskRows.map((t) => ({
+        id: t.id,
+        goalId: t.goalId,
+        goalTitle,
+        title: t.title,
+        remainingMinutes: t.estimatedMinutes,
+        orderIndex: t.orderIndex,
+        priority,
+        difficulty: t.difficulty,
+        deadlineAt,
+      })),
+    });
+
+    if (plan.invariantCheck.valid) {
+      db.transaction((tx) => {
+        tx.insert(goals)
+          .values({
+            id: goalId,
+            title: goalTitle,
+            description: analysis.aiSummary,
+            deadlineAt: new Date(deadlineAt),
+            priority,
+            color: goalColor,
+            status: plan.overload.isOverloaded ? "at_risk" : "active",
+            createdAt: now,
+          })
+          .run();
+
+        tx.insert(tasks).values(taskRows).run();
+
+        if (plan.sessions.length > 0) {
+          tx.insert(studySessions)
+            .values(
+              plan.sessions.map((s) => ({
+                id: crypto.randomUUID(),
+                taskId: s.taskId,
+                goalId: s.goalId,
+                startAt: new Date(s.startAt),
+                endAt: new Date(s.endAt),
+                status: "scheduled" as const,
+                aiMotivationNote: `Tự động xếp từ ảnh đề bài môn ${freshSubject.name} — tập trung ${s.durationMinutes} phút cho "${s.taskTitle}"!`,
+                remindedAt: null,
+                rescheduleCount: 0,
+                createdAt: now,
+              }))
+            )
+            .run();
+        }
+      });
+
+      const dlParts = toVNDateParts(deadlineAt);
+      autoScheduledPlan = {
+        goalId,
+        goalTitle,
+        goalColor,
+        deadline: `${dlParts.dateStr} ${dlParts.timeStr}`,
+        tasksCount: taskRows.length,
+        sessionsCreated: plan.sessions.length,
+        totalMinutesScheduled: plan.stats.totalMinutesScheduled,
+        daysUsed: plan.stats.daysUsed,
+        invariantValid: plan.invariantCheck.valid,
+        overload: plan.overload,
+        previewSlots: plan.sessions.slice(0, 6).map((s) => ({
+          taskTitle: s.taskTitle,
+          range: formatVNRange(s.startAt, s.endAt),
+          durationMinutes: s.durationMinutes,
+        })),
+      };
+    }
+  }
+
   return {
     subject: freshSubject,
     createdNewSubject: target.createdNew,
     usedModelId,
+    autoScheduledPlan,
     item: {
       ...itemRow,
       tags: analysis.tags ?? [],

@@ -160,6 +160,7 @@ export const notificationLogs = sqliteTable(
         "morning_brief",
         "evening_checkin",
         "overload_alert",
+        "class_prep",
         "demo_test",
       ],
     }).notNull(),

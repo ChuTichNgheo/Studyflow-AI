@@ -26,8 +26,13 @@ function loadLocalEnvFiles() {
 loadLocalEnvFiles();
 
 import { db, getOrCreatePreferences } from "@/db";
-import { goals, studySessions, tasks } from "@/db/schema";
+import { fixedBlocks, goals, studySessions, subjectItems, subjects, tasks } from "@/db/schema";
 import { draftAntiProcrastinationCopy } from "@/lib/ai/notifications";
+import {
+  buildClassPrepContext,
+  findUpcomingClassesInWindow,
+  matchSubjectForClassTitle,
+} from "@/lib/push/class-prep";
 import { sendPushToAllSubscribers } from "@/lib/push/web-push";
 import {
   MINUTE_MS,
@@ -88,7 +93,7 @@ async function runWorkerTick() {
           referenceKey: `session:${session.id}`,
           title: copy.title,
           body: copy.body,
-          url: "/",
+          url: `/?focus=${session.id}`,
         });
 
         db.update(studySessions)
@@ -104,16 +109,23 @@ async function runWorkerTick() {
 
     // 2. Bản tin sáng đúng giờ (VD: 07:30 giờ VN) — Idempotent qua referenceKey = morning:YYYY-MM-DD
     if (vnNow.timeStr === pref.morningBriefTime) {
-      const todaySessions = db
+      const allScheduled = db
         .select()
         .from(studySessions)
         .where(eq(studySessions.status, "scheduled"))
-        .all()
-        .filter((s) => getVNDateString(s.startAt.getTime()) === vnNow.dateStr);
+        .all();
+
+      const todaySessions = allScheduled.filter(
+        (s) => getVNDateString(s.startAt.getTime()) === vnNow.dateStr
+      );
+      const missedCount = allScheduled.filter(
+        (s) => s.endAt.getTime() < nowMs
+      ).length;
 
       const copy = await draftAntiProcrastinationCopy({
         scenario: "morning_brief",
         todaySessionsCount: todaySessions.length,
+        missedSessionsCount: missedCount,
       });
 
       const res = await sendPushToAllSubscribers({
@@ -157,6 +169,55 @@ async function runWorkerTick() {
         console.log(
           `[StudyFlow Worker] Evening check-in (${vnNow.dateStr}) -> ${res.sentDevices}/${res.totalSubscribers} device(s)`
         );
+      }
+    }
+
+    // 4. Proactive Class Prep (Chặng 5D): Trước giờ lên lớp cố định 30 phút
+    //    Tự kiểm tra kho môn học đó có Bài tập hay Ảnh điểm cộng nào không -> bắn Push nhắc mang đi!
+    const allFixed = db.select().from(fixedBlocks).all();
+    const upcomingClasses = findUpcomingClassesInWindow(nowMs, allFixed, 30);
+
+    if (upcomingClasses.length > 0) {
+      const allSubjects = db.select().from(subjects).all();
+      const allItems = db.select().from(subjectItems).all();
+
+      for (const match of upcomingClasses) {
+        const matchedSubject = matchSubjectForClassTitle(
+          match.block.title,
+          allSubjects
+        );
+        const prep = buildClassPrepContext({
+          className: match.block.title,
+          startTime: match.block.startTime,
+          minutesUntilStart: match.minutesUntilStart,
+          subject: matchedSubject,
+          items: allItems,
+        });
+
+        const copy = await draftAntiProcrastinationCopy({
+          scenario: "class_prep",
+          className: prep.className,
+          classRoom: prep.room,
+          classStartTime: prep.startTime,
+          minutesUntilClass: prep.minutesUntilStart,
+          homeworkTitles: prep.homeworkTitles,
+          bonusCount: prep.bonusCount,
+          bonusPhotoCount: prep.bonusPhotoCount,
+        });
+
+        const res = await sendPushToAllSubscribers({
+          type: "class_prep",
+          referenceKey: `class_prep:${match.block.id}:${match.dateStr}`,
+          title: copy.title,
+          body: copy.body,
+          url: prep.subjectId ? `/?subject=${prep.subjectId}` : "/",
+        });
+
+        if (!res.alreadySent) {
+          console.log(
+            `[StudyFlow Worker] Class Prep for "${prep.className}" -> ${res.sentDevices}/${res.totalSubscribers} device(s)`
+          );
+        }
       }
     }
   } catch (err) {

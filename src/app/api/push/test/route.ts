@@ -2,14 +2,31 @@ import { NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, getOrCreatePreferences } from "@/db";
-import { goals, studySessions, tasks } from "@/db/schema";
+import {
+  fixedBlocks,
+  goals,
+  studySessions,
+  subjectItems,
+  subjects,
+  tasks,
+} from "@/db/schema";
 import { draftAntiProcrastinationCopy } from "@/lib/ai/notifications";
+import {
+  buildClassPrepContext,
+  matchSubjectForClassTitle,
+} from "@/lib/push/class-prep";
 import { sendPushToAllSubscribers } from "@/lib/push/web-push";
 import { formatVNRange, getVNDateString } from "@/lib/scheduler/timezone";
 
 const testPushSchema = z.object({
   scenario: z
-    .enum(["session_reminder", "morning_brief", "evening_checkin", "demo_test"])
+    .enum([
+      "session_reminder",
+      "morning_brief",
+      "evening_checkin",
+      "class_prep",
+      "demo_test",
+    ])
     .default("session_reminder"),
 });
 
@@ -22,6 +39,79 @@ export async function POST(request: Request) {
     const nowMs = Date.now();
     const todayVN = getVNDateString(nowMs);
     const pref = await getOrCreatePreferences();
+
+    // Kịch bản Demo 5D: Proactive Class Prep (nhắc trước giờ lên lớp 30p từ Kho môn học thật!)
+    if (scenario === "class_prep") {
+      const allSubjects = db.select().from(subjects).all();
+      const allItems = db.select().from(subjectItems).all();
+      const classBlocks = db
+        .select()
+        .from(fixedBlocks)
+        .where(eq(fixedBlocks.category, "class"))
+        .all();
+
+      // Ưu tiên môn nào đang có nhiều minh chứng điểm cộng / bài tập nhất để demo ấn tượng!
+      const rankedSubject =
+        [...allSubjects].sort((a, b) => {
+          const scoreA = allItems.filter(
+            (i) =>
+              i.subjectId === a.id &&
+              (i.category === "bonus_point" || i.category === "homework")
+          ).length;
+          const scoreB = allItems.filter(
+            (i) =>
+              i.subjectId === b.id &&
+              (i.category === "bonus_point" || i.category === "homework")
+          ).length;
+          return scoreB - scoreA;
+        })[0] ?? null;
+
+      const matchedBlock =
+        classBlocks.find(
+          (b) =>
+            rankedSubject &&
+            matchSubjectForClassTitle(b.title, [rankedSubject]) !== null
+        ) ?? classBlocks[0];
+
+      const prep = buildClassPrepContext({
+        className: matchedBlock?.title ?? rankedSubject?.name ?? "Toán rời rạc",
+        startTime: matchedBlock?.startTime ?? "07:30",
+        minutesUntilStart: 30,
+        subject: rankedSubject,
+        items: allItems,
+      });
+
+      const copy = await draftAntiProcrastinationCopy({
+        scenario: "class_prep",
+        className: prep.className,
+        classRoom: prep.room,
+        classStartTime: prep.startTime,
+        minutesUntilClass: 30,
+        homeworkTitles: prep.homeworkTitles,
+        bonusCount: prep.bonusCount,
+        bonusPhotoCount: prep.bonusPhotoCount,
+      });
+
+      const targetUrl = prep.subjectId ? `/?subject=${prep.subjectId}` : "/";
+
+      const result = await sendPushToAllSubscribers({
+        type: "class_prep",
+        title: copy.title,
+        body: copy.body,
+        url: targetUrl,
+        tag: `studyflow-class-prep-${Date.now()}`,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        scenario,
+        title: copy.title,
+        body: copy.body,
+        subjectId: prep.subjectId,
+        usedModelId: copy.usedModelId,
+        ...result,
+      });
+    }
 
     const scheduledSessions = db
       .select()
@@ -60,12 +150,16 @@ export async function POST(request: Request) {
       remindBeforeMinutes: pref.remindBeforeMinutes,
     });
 
+    const targetUrl =
+      scenario === "session_reminder" && nextSession
+        ? `/?focus=${nextSession.id}`
+        : "/";
+
     const result = await sendPushToAllSubscribers({
       type: scenario,
-      // Nút demo cho phép bấm nhiều lần để trình diễn trước Hội đồng (không khóa referenceKey)
       title: copy.title,
       body: copy.body,
-      url: "/",
+      url: targetUrl,
       tag: `studyflow-demo-${Date.now()}`,
     });
 
@@ -74,6 +168,7 @@ export async function POST(request: Request) {
       scenario,
       title: copy.title,
       body: copy.body,
+      focusSessionId: nextSession?.id ?? null,
       usedModelId: copy.usedModelId,
       ...result,
     });

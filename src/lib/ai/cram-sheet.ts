@@ -1,0 +1,231 @@
+import crypto from "node:crypto";
+import { generateObject } from "ai";
+import { desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { subjectItems, subjects } from "@/db/schema";
+import { isApiKeyConfigured, withModelFallback } from "./provider";
+import { findOrCreateSubjectByName } from "./subject-vault";
+
+export const cramSheetSchema = z.object({
+  title: z
+    .string()
+    .describe("Tiêu đề đề cương ôn thi ngắn gọn cho môn học"),
+  overview: z
+    .string()
+    .describe("Tóm tắt tổng quan 2–3 câu về trọng tâm kiến thức của môn dựa trên kho dữ liệu đã lưu"),
+  keyFormulas: z
+    .array(
+      z.object({
+        name: z.string().describe("Tên công thức / định lý / khái niệm"),
+        content: z.string().describe("Nội dung công thức hoặc quy tắc cốt lõi"),
+        note: z.string().optional().describe("Lưu ý khi áp dụng làm bài thi"),
+      })
+    )
+    .max(8)
+    .describe("Các công thức, định lý hoặc khái niệm quan trọng nhất"),
+  coreTopics: z
+    .array(
+      z.object({
+        topic: z.string().describe("Tên chủ đề / chương / dạng bài"),
+        summary: z.string().describe("Tóm tắt kiến thức cốt lõi"),
+        mustRemember: z.string().describe("Điểm hay ra thi / dễ mất điểm cần nhớ"),
+      })
+    )
+    .min(1)
+    .max(6),
+  practiceChecklist: z
+    .array(z.string())
+    .min(2)
+    .max(6)
+    .describe("Danh sách các dạng bài tập / đầu việc cần luyện trước khi thi"),
+  examTips: z
+    .array(z.string())
+    .min(2)
+    .max(4)
+    .describe("Mẹo ôn nhanh & làm bài thi hiệu quả"),
+});
+
+export type CramSheetData = z.infer<typeof cramSheetSchema>;
+
+export interface CramSheetResult {
+  subjectId: string;
+  subjectName: string;
+  subjectColor: string;
+  sourceItemCount: number;
+  usedModelId: string | null;
+  cramSheet: CramSheetData;
+  savedItemId: string | null;
+}
+
+function buildFallbackCramSheet(
+  subjectName: string,
+  items: Array<{ title: string; aiSummary: string | null; note: string | null; category: string }>
+): CramSheetData {
+  const topics = items.slice(0, 5).map((item) => ({
+    topic: item.title,
+    summary: item.aiSummary || item.note || "Nội dung đã lưu từ lớp học.",
+    mustRemember:
+      item.category === "bonus_point"
+        ? "Dạng bài thầy đã cho lên bảng lấy điểm cộng — khả năng rất cao có trong đề thi!"
+        : "Xem lại ảnh gốc đã lưu trong kho môn học để nắm chắc từng bước giải.",
+  }));
+
+  return {
+    title: `Đề cương ôn tập nhanh — ${subjectName}`,
+    overview:
+      items.length > 0
+        ? `Tổng hợp trọng tâm từ ${items.length} ảnh bảng, bài tập và minh chứng bạn đã lưu trong môn ${subjectName}.`
+        : `Đề cương khung cơ bản cho môn ${subjectName} (hãy chụp thêm ảnh bảng hoặc bài tập để AI tổng hợp sâu hơn!).`,
+    keyFormulas: items.slice(0, 4).map((it) => ({
+      name: it.title,
+      content: it.aiSummary || it.note || "Xem chi tiết trong ảnh đã lưu",
+    })),
+    coreTopics:
+      topics.length > 0
+        ? topics
+        : [
+            {
+              topic: `Kiến thức trọng tâm môn ${subjectName}`,
+              summary: "Rà soát lại giáo trình, slide và bài tập trên lớp.",
+              mustRemember: "Ưu tiên các dạng bài giảng viên nhấn mạnh nhiều lần.",
+            },
+          ],
+    practiceChecklist: [
+      `Xem lại toàn bộ ${items.length} ảnh/ghi chú đã lưu trong kho ${subjectName}`,
+      "Tự giải lại các bài đã từng lên bảng lấy điểm cộng không nhìn đáp án",
+      "Làm thử 1 đề mẫu trong đúng thời gian thi thật",
+    ],
+    examTips: [
+      "Tập trung 80% thời gian vào các dạng bài từng xuất hiện trên bảng và bài kiểm tra quá trình.",
+      "Chia nhỏ thành các phiên 60 phút trên StudyFlow AI thay vì học dồn xuyên đêm.",
+    ],
+  };
+}
+
+export function cramSheetToMarkdownSummary(sheet: CramSheetData): string {
+  const formulas =
+    sheet.keyFormulas.length > 0
+      ? sheet.keyFormulas
+          .map((f) => `- ${f.name}: ${f.content}`)
+          .join("\n")
+      : "";
+  const topics = sheet.coreTopics
+    .map((t) => `• ${t.topic}: ${t.summary} (Cần nhớ: ${t.mustRemember})`)
+    .join("\n");
+  return `${sheet.overview}\n\nTrọng tâm:\n${topics}${
+    formulas ? `\n\nCông thức/Khái niệm:\n${formulas}` : ""
+  }`;
+}
+
+export async function generateCramSheetForSubject(params: {
+  subjectId?: string;
+  subjectName?: string;
+  saveToVault?: boolean;
+}): Promise<CramSheetResult> {
+  let subject = params.subjectId
+    ? db
+        .select()
+        .from(subjects)
+        .where(eq(subjects.id, params.subjectId))
+        .get()
+    : undefined;
+
+  if (!subject && params.subjectName) {
+    subject = findOrCreateSubjectByName(params.subjectName).subject;
+  }
+
+  if (!subject) {
+    throw new Error("Không tìm thấy môn học để tổng hợp đề cương.");
+  }
+
+  const items = db
+    .select()
+    .from(subjectItems)
+    .where(eq(subjectItems.subjectId, subject.id))
+    .orderBy(desc(subjectItems.capturedAt))
+    .all();
+
+  let cramSheet = buildFallbackCramSheet(subject.name, items);
+  let usedModelId: string | null = null;
+
+  if (isApiKeyConfigured()) {
+    try {
+      const vaultContext =
+        items.length > 0
+          ? items
+              .slice(0, 20)
+              .map(
+                (it, idx) =>
+                  `${idx + 1}. [${it.category}] ${it.title}${
+                    it.scoreValue ? ` (Điểm: ${it.scoreValue})` : ""
+                  }\n   - Tóm tắt AI từ ảnh/nội dung: ${it.aiSummary || "Không có"}\n   - Ghi chú SV: ${it.note || "Không có"}`
+              )
+              .join("\n")
+          : "(Sinh viên chưa lưu ảnh bảng nào cho môn này — hãy tạo bộ đề cương khung súc tích theo tên môn học đại học tại Việt Nam.)";
+
+      const { result, usedModelId: modelId } = await withModelFallback(
+        ["deep", "fallback", "primary", "fast"],
+        async (model, _id, _tier, abortSignal) =>
+          generateObject({
+            model,
+            schema: cramSheetSchema,
+            maxRetries: 0,
+            abortSignal,
+            temperature: 0.25,
+            prompt: `Bạn là trợ giảng xuất sắc giúp sinh viên ĐH Lạc Hồng (LHU) ôn thi cấp tốc hiệu quả.
+Hãy tổng hợp **Đề cương ôn thi cô đọng (Cram Sheet)** bằng tiếng Việt cho môn **${subject.name}**${
+              subject.notes ? ` (Ghi chú môn: ${subject.notes})` : ""
+            }.
+
+Dữ liệu thật sinh viên đã chụp ảnh bảng, bài lên bảng lấy điểm cộng, bài tập và ghi chú trong suốt học kỳ:
+${vaultContext}
+
+Yêu cầu:
+- Ưu tiên khai thác tối đa các nội dung/công thức/dạng bài có trong dữ liệu đã lưu ở trên (đặc biệt các mục \`bonus_point\` và \`board_note\` vì đó là bài giảng viên cho làm trực tiếp trên lớp!).
+- Trình bày súc tích, dễ thuộc, có tính thực chiến cao để sinh viên đọc nhanh trước khi thi.`,
+          }),
+        { timeoutMs: 22_000 }
+      );
+
+      cramSheet = result.object;
+      usedModelId = modelId;
+    } catch (err) {
+      console.warn(
+        "[StudyFlow AI] Cram sheet fallback to deterministic:",
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  let savedItemId: string | null = null;
+  if (params.saveToVault) {
+    const now = new Date();
+    savedItemId = crypto.randomUUID();
+    db.insert(subjectItems)
+      .values({
+        id: savedItemId,
+        subjectId: subject.id,
+        category: "resource",
+        title: cramSheet.title,
+        note: `Tổng hợp tự động từ ${items.length} minh chứng đã lưu.`,
+        aiSummary: cramSheetToMarkdownSummary(cramSheet).slice(0, 1200),
+        scoreValue: null,
+        tagsJson: JSON.stringify(["đề cương", "ôn thi", "ai cram sheet"]),
+        imagePath: null,
+        capturedAt: now,
+        createdAt: now,
+      })
+      .run();
+  }
+
+  return {
+    subjectId: subject.id,
+    subjectName: subject.name,
+    subjectColor: subject.color,
+    sourceItemCount: items.length,
+    usedModelId,
+    cramSheet,
+    savedItemId,
+  };
+}

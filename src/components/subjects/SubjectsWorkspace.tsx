@@ -23,6 +23,9 @@ import {
   X,
 } from "lucide-react";
 import { toVNDateParts } from "@/lib/scheduler/timezone";
+import type { CramSheetResult } from "@/lib/ai/cram-sheet";
+import { computeSubjectGradeSummary } from "@/lib/subjects/grades";
+import { CramSheetModal } from "./CramSheetModal";
 import type {
   SubjectDTO,
   SubjectItemCategory,
@@ -128,10 +131,51 @@ export function SubjectsWorkspace({
   const [itemNote, setItemNote] = useState("");
   const [savingItem, setSavingItem] = useState(false);
 
+  // Modal AI Cram Sheet (Đề cương ôn thi 1 chạm)
+  const [cramOpen, setCramOpen] = useState(false);
+  const [cramLoading, setCramLoading] = useState(false);
+  const [cramError, setCramError] = useState<string | null>(null);
+  const [cramData, setCramData] = useState<CramSheetResult | null>(null);
+  const [processWeight, setProcessWeight] = useState<number>(0.4);
+
+  const handleOpenCramSheet = async (subjectId: string) => {
+    setCramOpen(true);
+    setCramLoading(true);
+    setCramError(null);
+    setCramData(null);
+    try {
+      const res = await fetch(`/api/subjects/${subjectId}/cram-sheet`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ saveToVault: false }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Không thể tổng hợp đề cương.");
+      setCramData(json as CramSheetResult);
+    } catch (err) {
+      setCramError(err instanceof Error ? err.message : "Lỗi tạo đề cương.");
+    } finally {
+      setCramLoading(false);
+    }
+  };
+
   const selectedSubject = useMemo(
     () => subjects.find((s) => s.id === selectedSubjectId) ?? null,
     [subjects, selectedSubjectId]
   );
+
+  const selectedGradeSummary = useMemo(() => {
+    if (!selectedSubject) return null;
+    return computeSubjectGradeSummary(
+      selectedSubject.items.map((i) => ({
+        id: i.id,
+        title: i.title,
+        category: i.category,
+        scoreValue: i.scoreValue,
+      })),
+      { processWeight }
+    );
+  }, [selectedSubject, processWeight]);
 
   // Kết quả tìm nhanh xuyên môn (chỉ hiện khi user gõ vào ô tìm kiếm ở màn hình danh sách môn)
   const globalMatches = useMemo(() => {
@@ -700,6 +744,15 @@ export function SubjectsWorkspace({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              onClick={() => void handleOpenCramSheet(selectedSubject.id)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-900 dark:bg-violet-950/60 dark:text-violet-300"
+              title="Tổng hợp đề cương ôn thi từ toàn bộ ảnh bảng & điểm cộng của môn này"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Đề cương ôn thi
+            </button>
+            <button
+              type="button"
               onClick={() =>
                 onAskAiPlan(
                   `Lập kế hoạch ôn tập môn ${selectedSubject.name} trong 1 tuần tới giúp mình nhé!`
@@ -707,13 +760,13 @@ export function SubjectsWorkspace({
               }
               className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              AI xếp lịch ôn
+              <CalendarPlus className="h-3.5 w-3.5" />
+              Xếp lịch ôn
             </button>
             <button
               type="button"
               onClick={openAddItemModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-violet-600 dark:hover:bg-violet-700"
             >
               <Plus className="h-3.5 w-3.5" />
               Thêm mục
@@ -783,6 +836,54 @@ export function SubjectsWorkspace({
 
       {/* Subject Items Content */}
       <div className="flex-1 overflow-y-auto p-5">
+        {/* Compact Grade & Anti-Fail Strip (Chặng 5B — 1 dòng siêu gọn) */}
+        {selectedGradeSummary && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-2.5 text-xs shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1 font-bold text-amber-700 dark:text-amber-300">
+                <Award className="h-3.5 w-3.5" />
+                Điểm cộng: +{selectedGradeSummary.bonusTotal}
+              </span>
+              <span className="text-slate-300 dark:text-slate-700">|</span>
+              <span className="text-slate-600 dark:text-slate-300">
+                QT ước tính:{" "}
+                <strong className="font-mono text-slate-900 dark:text-white">
+                  {selectedGradeSummary.estimatedProcessScore.toFixed(1)}/10
+                </strong>
+              </span>
+              <span className="text-slate-300 dark:text-slate-700">|</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-slate-500">Thi cuối kỳ:</span>
+                {selectedGradeSummary.targets.map((t) => (
+                  <span
+                    key={t.label}
+                    className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                      t.achievable
+                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                    }`}
+                  >
+                    {t.label} {t.statusText}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <select
+                value={String(processWeight)}
+                onChange={(e) => setProcessWeight(Number(e.target.value))}
+                title="Tỷ trọng Quá trình / Cuối kỳ của môn"
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                <option value="0.3">30 / 70</option>
+                <option value="0.4">40 / 60</option>
+                <option value="0.5">50 / 50</option>
+              </select>
+            </div>
+          </div>
+        )}
+
         {selectedSubject.notes && categoryTab === "all" && !innerSearch && (
           <p className="mb-4 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
             <strong className="text-slate-800 dark:text-slate-100">Ghi chú môn:</strong>{" "}
@@ -934,6 +1035,19 @@ export function SubjectsWorkspace({
           </form>
         </div>
       )}
+      <CramSheetModal
+        key={cramData?.subjectId ?? (cramOpen ? "open" : "closed")}
+        open={cramOpen}
+        loading={cramLoading}
+        error={cramError}
+        data={cramData}
+        onClose={() => setCramOpen(false)}
+        onSavedToVault={async () => {
+          await onRefreshSubjects();
+          onNotifyToast("Đã lưu Đề cương ôn thi vào Kho tài liệu môn!");
+        }}
+        onScheduleStudy={onAskAiPlan}
+      />
     </div>
   );
 }
