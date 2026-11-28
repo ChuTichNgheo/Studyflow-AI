@@ -3,18 +3,26 @@ import { tool } from "ai";
 import { asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, getOrCreatePreferences, toSchedulerPreferences } from "@/db";
+import { getOrCreateGraduationMilestones } from "@/db/graduation";
 import { fixedBlocks, goals, studySessions, subjectItems, subjects, tasks } from "@/db/schema";
 import {
   findOrCreateSubjectByName,
   normalizeVietnameseText,
 } from "./subject-vault";
 import { generateCramSheetForSubject } from "./cram-sheet";
+import {
+  computeGraduationReadiness,
+  extractCommunityServicePointsFromItems,
+} from "@/lib/graduation/readiness";
+import { computeDrlSummary, isDrlSubjectName } from "@/lib/subjects/drl";
+import { computeFourYearAcademicSummary } from "@/lib/subjects/gpa";
 import { computeSubjectGradeSummary } from "@/lib/subjects/grades";
 import {
   computeReschedulePlan,
   formatVNRange,
   fromVNDateTime,
   planTasksDeterministically,
+  simulateExternalEventImpact,
   toVNDateParts,
   type RescheduleMode,
 } from "@/lib/scheduler";
@@ -718,6 +726,277 @@ export function buildStudyFlowTools(
           mutatedSchedule: false,
           title: `Tổng kết điểm: ${subject.name}`,
           summary: `Điểm cộng +${grade.bonusTotal} (${grade.bonusCount} lần) · QT ước tính ${grade.estimatedProcessScore}/10 (${Math.round(grade.processWeight * 100)}/${Math.round(grade.finalWeight * 100)})`,
+          data: payload,
+        });
+
+        return payload;
+      },
+    }),
+
+    simulateEventImpact: tool({
+      description:
+        "Chạy MÔ PHỎNG THỬ (What-If Dry-Run — KHÔNG sửa DB) khi sinh viên hỏi 'Có nên đi sự kiện / hội thảo / hoạt động CLB này không, có bị trễ deadline đồ án hay bài thi không?'. Trả về kết luận toán học chính xác từ Deterministic Scheduler.",
+      parameters: z.object({
+        eventTitle: z
+          .string()
+          .min(1)
+          .max(120)
+          .describe("Tên sự kiện / hội thảo / hoạt động trường"),
+        dateStr: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .describe("Ngày diễn ra sự kiện YYYY-MM-DD (giờ Việt Nam)"),
+        startTime: z
+          .string()
+          .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+          .describe("Giờ bắt đầu HH:mm"),
+        endTime: z
+          .string()
+          .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+          .describe("Giờ kết thúc HH:mm"),
+        location: z.string().max(100).optional().describe("Địa điểm / Hội trường nếu có"),
+      }),
+      execute: async (params) => {
+        const pref = await getOrCreatePreferences();
+        const allFixed = db.select().from(fixedBlocks).all();
+        const allGoals = db.select().from(goals).all();
+        const allTasks = db.select().from(tasks).all();
+        const allSessions = db.select().from(studySessions).all();
+
+        const goalMap = new Map(allGoals.map((g) => [g.id, g]));
+        const taskMap = new Map(allTasks.map((t) => [t.id, t]));
+
+        const sim = simulateExternalEventImpact({
+          nowMs,
+          event: {
+            title: params.eventTitle,
+            dateStr: params.dateStr,
+            startTime: params.startTime,
+            endTime: params.endTime,
+            location: params.location ?? null,
+          },
+          preferences: toSchedulerPreferences(pref),
+          fixedBlocks: allFixed,
+          allSessions: allSessions.map((s) => ({
+            id: s.id,
+            taskId: s.taskId,
+            goalId: s.goalId,
+            taskTitle: taskMap.get(s.taskId)?.title,
+            startAt: s.startAt.getTime(),
+            endAt: s.endAt.getTime(),
+            status: s.status,
+          })),
+          tasks: allTasks.map((t) => {
+            const g = goalMap.get(t.goalId);
+            return {
+              id: t.id,
+              goalId: t.goalId,
+              title: t.title,
+              orderIndex: t.orderIndex,
+              priority: g?.priority ?? "medium",
+              difficulty: t.difficulty,
+              deadlineAt: g?.deadlineAt.getTime() ?? nowMs + 7 * 86400000,
+            };
+          }),
+        });
+
+        collectedResults.push({
+          toolName: "simulateEventImpact",
+          ok: true,
+          mutatedSchedule: false,
+          title: `Mô phỏng What-If: ${params.eventTitle}`,
+          summary: sim.verdictHeadline,
+          data: sim as unknown as Record<string, unknown>,
+        });
+
+        return { ok: true, ...sim };
+      },
+    }),
+
+    getDrlSummary: tool({
+      description:
+        "Tra cứu & tính toán chính xác Điểm Rèn Luyện (ĐRL) từ kho Hoạt động & Điểm rèn luyện bằng thuật toán tất định (nền mặc định 70đ + điểm các sự kiện đã lưu, xếp loại Khá/Tốt/Xuất sắc, cần thêm bao nhiêu điểm và cảnh báo sự kiện nào còn thiếu ảnh check-in minh chứng).",
+      parameters: z.object({
+        baseScore: z
+          .number()
+          .min(0)
+          .max(100)
+          .default(70)
+          .describe("Điểm nền rèn luyện mặc định nếu không vi phạm (mặc định 70)"),
+      }),
+      execute: async ({ baseScore }) => {
+        const allSubjects = db.select().from(subjects).all();
+        const drlSubject =
+          allSubjects.find((s) => isDrlSubjectName(s.name)) ?? null;
+        const drlItems = drlSubject
+          ? db
+              .select()
+              .from(subjectItems)
+              .where(eq(subjectItems.subjectId, drlSubject.id))
+              .all()
+          : [];
+
+        const drl = computeDrlSummary(
+          drlItems.map((i) => ({
+            id: i.id,
+            title: i.title,
+            category: i.category,
+            scoreValue: i.scoreValue,
+            aiSummary: i.aiSummary,
+            note: i.note,
+            imagePath: i.imagePath,
+            capturedAt: i.capturedAt,
+          })),
+          { baseScore }
+        );
+
+        const payload = {
+          ok: true,
+          subjectId: drlSubject?.id ?? null,
+          subjectName: drlSubject?.name ?? "Hoạt động & Điểm rèn luyện",
+          subjectColor: drlSubject?.color ?? "#7c3aed",
+          drl,
+        };
+
+        collectedResults.push({
+          toolName: "getDrlSummary",
+          ok: true,
+          mutatedSchedule: false,
+          title: `Tổng kết Điểm Rèn Luyện: ${drl.totalScore}/100 (${drl.rank})`,
+          summary: `Nền ${drl.baseScore} + ${drl.earnedPoints}đ (${drl.activitiesCount} hoạt động)${
+            drl.pointsToExcellent > 0
+              ? ` · Cần thêm ${drl.pointsToExcellent}đ để đạt Xuất sắc`
+              : " · Đã đạt mức Xuất sắc!"
+          }`,
+          data: payload,
+        });
+
+        return payload;
+      },
+    }),
+
+    getFourYearAcademicProgress: tool({
+      description:
+        "Tra cứu & tính toán chính xác tiến độ 4 năm đại học từ SQLite: GPA tích lũy hệ 4.0 & hệ 10, tổng tín chỉ đã tích lũy/đang học so với mục tiêu tốt nghiệp (130 TC), xếp loại học lực và mức GPA cần đạt các kỳ sau để tốt nghiệp Giỏi (≥ 3.2) hoặc Xuất sắc (≥ 3.6).",
+      parameters: z.object({
+        targetGraduationCredits: z
+          .number()
+          .int()
+          .min(60)
+          .max(200)
+          .default(130)
+          .describe("Tổng số tín chỉ cần để tốt nghiệp (mặc định 130 TC chuẩn CNTT/Kỹ thuật LHU)"),
+      }),
+      execute: async ({ targetGraduationCredits }) => {
+        const allSubjects = db.select().from(subjects).all();
+        const academic = computeFourYearAcademicSummary(
+          allSubjects.map((s) => ({
+            id: s.id,
+            name: s.name,
+            credits: s.credits,
+            semester: s.semester || "HK1 2026-2027",
+            status: s.status || "active",
+            finalScore10: s.finalScore10 ?? null,
+            categoryGroup: s.categoryGroup || "major",
+          })),
+          { targetGraduationCredits }
+        );
+
+        const payload = { ok: true, academic };
+
+        collectedResults.push({
+          toolName: "getFourYearAcademicProgress",
+          ok: true,
+          mutatedSchedule: false,
+          title:
+            academic.cumulativeGpa4 !== null
+              ? `Tiến độ 4 năm: GPA ${academic.cumulativeGpa4.toFixed(2)}/4.0 (${academic.standing})`
+              : "Tiến độ 4 năm: Chưa chốt điểm tổng kết",
+          summary: `Tích lũy ${academic.earnedCredits}/${academic.targetGraduationCredits} TC (${academic.inProgressCredits} TC đang học) · ${academic.bySemester.length} học kỳ`,
+          data: payload,
+        });
+
+        return payload;
+      },
+    }),
+
+    getGraduationReadiness: tool({
+      description:
+        "Kiểm tra toàn bộ Checklist Chuẩn đầu ra Tốt nghiệp 4 năm (Tín chỉ, GPA, ĐRL, Điểm Phục vụ Cộng đồng PVCĐ/CTXH, Ngoại ngữ TOEIC/IELTS, Tin học MOS/IC3, GDQP, GDTC, Thực tập, Đồ án tốt nghiệp) từ dữ liệu thật SQLite.",
+      parameters: z.object({}),
+      execute: async () => {
+        const allSubjects = db.select().from(subjects).all();
+        const drlSubject =
+          allSubjects.find((s) => isDrlSubjectName(s.name)) ?? null;
+        const drlItems = drlSubject
+          ? db
+              .select()
+              .from(subjectItems)
+              .where(eq(subjectItems.subjectId, drlSubject.id))
+              .all()
+          : [];
+
+        const academic = computeFourYearAcademicSummary(
+          allSubjects.map((s) => ({
+            id: s.id,
+            name: s.name,
+            credits: s.credits,
+            semester: s.semester || "HK1 2026-2027",
+            status: s.status || "active",
+            finalScore10: s.finalScore10 ?? null,
+            categoryGroup: s.categoryGroup || "major",
+          }))
+        );
+        const drl = computeDrlSummary(
+          drlItems.map((i) => ({
+            id: i.id,
+            title: i.title,
+            category: i.category,
+            scoreValue: i.scoreValue,
+            aiSummary: i.aiSummary,
+            note: i.note,
+            imagePath: i.imagePath,
+            capturedAt: i.capturedAt,
+          }))
+        );
+        const vaultCommunityPoints = extractCommunityServicePointsFromItems(
+          drlItems.map((i) => ({
+            title: i.title,
+            scoreValue: i.scoreValue,
+            aiSummary: i.aiSummary,
+            note: i.note,
+          }))
+        );
+        const milestones = getOrCreateGraduationMilestones().map((m) => ({
+          id: m.id,
+          key: m.key,
+          title: m.title,
+          category: m.category,
+          status: m.status,
+          currentValue: m.currentValue,
+          targetValue: m.targetValue,
+          unit: m.unit,
+          targetYear: m.targetYear,
+          deadlineDate: m.deadlineDate,
+          notes: m.notes,
+          updatedAt: m.updatedAt.getTime(),
+        }));
+
+        const readiness = computeGraduationReadiness({
+          academic,
+          drl,
+          milestones,
+          vaultCommunityPoints,
+        });
+
+        const payload = { ok: true, readiness };
+
+        collectedResults.push({
+          toolName: "getGraduationReadiness",
+          ok: true,
+          mutatedSchedule: false,
+          title: `Chuẩn đầu ra 4 năm: ${readiness.overallPercent}% (${readiness.completedItems}/${readiness.totalItems} hạng mục)`,
+          summary: `Điểm PVCĐ: ${readiness.communityService.currentPoints}/${readiness.communityService.targetPoints} · Tín chỉ: ${academic.earnedCredits}/${academic.targetGraduationCredits} TC · ĐRL: ${drl.totalScore}/100`,
           data: payload,
         });
 

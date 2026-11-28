@@ -27,6 +27,66 @@ if (process.env.NODE_ENV !== "production") {
 sqlite.pragma("journal_mode = WAL");
 sqlite.pragma("foreign_keys = ON");
 
+// Tự động bổ sung cột Phase 8B (Học kỳ, Tín chỉ, GPA tích lũy 4 năm) trên SQLite cũ mà không mất dữ liệu
+function ensurePhase8BSubjectColumns(conn: Database.Database) {
+  try {
+    const cols = (
+      conn.prepare("PRAGMA table_info(subjects)").all() as Array<{
+        name: string;
+      }>
+    ).map((c) => c.name);
+    if (cols.length === 0) return;
+    if (!cols.includes("semester")) {
+      conn.exec(
+        "ALTER TABLE subjects ADD COLUMN semester TEXT NOT NULL DEFAULT 'HK1 2026-2027'"
+      );
+    }
+    if (!cols.includes("status")) {
+      conn.exec(
+        "ALTER TABLE subjects ADD COLUMN status TEXT NOT NULL DEFAULT 'active'"
+      );
+    }
+    if (!cols.includes("final_score_10")) {
+      conn.exec("ALTER TABLE subjects ADD COLUMN final_score_10 REAL");
+    }
+    if (!cols.includes("category_group")) {
+      conn.exec(
+        "ALTER TABLE subjects ADD COLUMN category_group TEXT NOT NULL DEFAULT 'major'"
+      );
+    }
+  } catch (err) {
+    console.warn("[StudyFlow DB] Phase 8B column check warning:", err);
+  }
+}
+
+ensurePhase8BSubjectColumns(sqlite);
+
+// Tự động tạo bảng Phase 8C (Checklist Chuẩn đầu ra 4 năm & Điểm Phục vụ Cộng đồng) trên SQLite hiện có
+function ensurePhase8CGraduationTable(conn: Database.Database) {
+  try {
+    conn.exec(`
+      CREATE TABLE IF NOT EXISTS graduation_milestones (
+        id TEXT PRIMARY KEY NOT NULL,
+        key TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'not_started',
+        current_value REAL NOT NULL DEFAULT 0,
+        target_value REAL NOT NULL DEFAULT 1,
+        unit TEXT NOT NULL DEFAULT 'mục',
+        target_year INTEGER NOT NULL DEFAULT 4,
+        deadline_date TEXT,
+        notes TEXT,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+  } catch (err) {
+    console.warn("[StudyFlow DB] Phase 8C table init warning:", err);
+  }
+}
+
+ensurePhase8CGraduationTable(sqlite);
+
 export const db = drizzle(sqlite, { schema });
 export { sqlite, dbFilePath };
 

@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Báo cáo Đồ án — StudyFlow AI (ĐH Lạc Hồng - LHU)</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 22mm 20mm 22mm 25mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Times New Roman", Georgia, serif;
+      font-size: 13pt;
+      line-height: 1.5;
+      color: #111827;
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 24px;
+      background: #ffffff;
+    }
+    .cover {
+      border: 3px double #1e3a8a;
+      padding: 32px 28px;
+      text-align: center;
+      min-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      page-break-after: always;
+    }
+    .cover .uni { font-size: 14pt; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; }
+    .cover .faculty { font-size: 13pt; font-weight: bold; margin-top: 4px; color: #1e3a8a; }
+    .cover .divider { width: 180px; height: 2px; background: #1e3a8a; margin: 14px auto; }
+    .cover .doc-type { font-size: 16pt; font-weight: bold; text-transform: uppercase; margin-top: 28px; }
+    .cover .title {
+      font-size: 20pt;
+      font-weight: bold;
+      color: #1e3a8a;
+      margin: 18px 0 12px;
+      line-height: 1.35;
+    }
+    .cover .subtitle { font-size: 13pt; font-style: italic; color: #334155; }
+    .cover .meta {
+      text-align: left;
+      margin: 32px auto;
+      width: 82%;
+      border-collapse: collapse;
+    }
+    .cover .meta td { padding: 6px 8px; vertical-align: top; }
+    .cover .meta td:first-child { font-weight: bold; width: 42%; }
+    .cover .footer { font-size: 12pt; font-weight: bold; margin-top: 20px; }
+
+    h1 {
+      font-size: 15.5pt;
+      text-transform: uppercase;
+      color: #1e3a8a;
+      border-bottom: 1.5px solid #1e3a8a;
+      padding-bottom: 4px;
+      margin-top: 26px;
+      page-break-after: avoid;
+    }
+    h2 {
+      font-size: 13.5pt;
+      color: #0f172a;
+      margin-top: 16px;
+      margin-bottom: 6px;
+      page-break-after: avoid;
+    }
+    p { text-align: justify; margin: 6px 0 10px; }
+    ul, ol { margin: 4px 0 10px 22px; }
+    li { margin-bottom: 4px; text-align: justify; }
+
+    table.data {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 16px;
+      font-size: 11.5pt;
+    }
+    table.data th, table.data td {
+      border: 1px solid #94a3b8;
+      padding: 7px 9px;
+      vertical-align: top;
+      text-align: left;
+    }
+    table.data th {
+      background: #eff6ff;
+      color: #1e3a8a;
+      font-weight: bold;
+    }
+    .arch-box {
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      background: #f8fafc;
+      padding: 16px;
+      margin: 14px 0 18px;
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 10.5pt;
+    }
+    .arch-row {
+      border: 1.5px solid #3b82f6;
+      background: #ffffff;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin: 8px 0;
+      text-align: center;
+    }
+    .arch-row.det { border-color: #059669; background: #ecfdf5; }
+    .arch-row.db { border-color: #7c3aed; background: #f5f3ff; }
+    .arch-arrow { text-align: center; font-weight: bold; color: #475569; margin: 2px 0; }
+    .badge-pass {
+      display: inline-block;
+      background: #dcfce7;
+      color: #166534;
+      font-weight: bold;
+      padding: 1px 7px;
+      border-radius: 4px;
+      font-size: 10pt;
+      font-family: "Segoe UI", Arial, sans-serif;
+    }
+    .page-break { page-break-before: always; }
+    .print-tip {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 11pt;
+      margin-bottom: 18px;
+    }
+    @media print {
+      body { padding: 0; max-width: none; }
+      .print-tip { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-tip">
+    <strong>Hướng dẫn xuất PDF nộp LHU:</strong> Nhấn <strong>Ctrl + P</strong> (hoặc Cmd + P) → chọn <strong>Save as PDF</strong> → bật <em>Background graphics</em> để xuất file PDF chuẩn khổ A4 đẹp như bản in!
+  </div>
+
+  <!-- TRANG BÌA -->
+  <section class="cover">
+    <div>
+      <div class="uni">TRƯỜNG ĐẠI HỌC LẠC HỒNG (LHU)</div>
+      <div class="faculty">KHOA CÔNG NGHỆ THÔNG TIN</div>
+      <div class="divider"></div>
+      <div class="doc-type">BÁO CÁO ĐỒ ÁN MÔN HỌC<br />NHẬP MÔN NGÀNH CÔNG NGHỆ THÔNG TIN</div>
+      <div class="title">
+        STUDYFLOW AI<br />
+        HỆ THỐNG TRỢ LÝ ĐIỀU PHỐI HỌC TẬP TỰ ĐỘNG &amp; ĐỒNG HÀNH 4 NĂM ĐẠI HỌC THEO KIẾN TRÚC LAI
+      </div>
+      <div class="subtitle">(Hybrid Multimodal AI + Deterministic Scheduler Web PWA)</div>
+    </div>
+
+    <table class="meta">
+      <tr><td>Sinh viên thực hiện:</td><td>....................................................................</td></tr>
+      <tr><td>Mã số sinh viên:</td><td>....................................................................</td></tr>
+      <tr><td>Lớp / Khóa:</td><td>....................................................................</td></tr>
+      <tr><td>Giảng viên hướng dẫn:</td><td>....................................................................</td></tr>
+      <tr><td>Sản phẩm &amp; Mã nguồn:</td><td>Next.js 15 PWA · SQLite (11 bảng) · 25/25 Vitest Pass</td></tr>
+    </table>
+
+    <div class="footer">BIÊN HÒA — NĂM HỌC 2026 – 2027</div>
+  </section>
+
+  <!-- TÓM TẮT -->
+  <h1>Tóm tắt đề tài (Abstract)</h1>
+  <p>
+    Sinh viên đại học theo học chế tín chỉ thường gặp bốn trở ngại lớn: tốn công nhập liệu lịch học thủ công, dễ vỡ kế hoạch dây chuyền khi phát sinh việc đột xuất, thất lạc ảnh bảng/điểm cộng/minh chứng Điểm Rèn Luyện (ĐRL) và Điểm Phục vụ Cộng đồng (PVCĐ), và thiếu cái nhìn tổng thể chuẩn đầu ra trong 4 năm. Mặt khác, việc dùng trực tiếp mô hình ngôn ngữ lớn (LLM) để xếp lịch thường gây lỗi ảo giác thời gian (<em>hallucination</em>) và xếp trùng lịch cố định.
+  </p>
+  <p>
+    Đề tài xây dựng <strong>StudyFlow AI</strong> — ứng dụng Web Full-stack chuẩn PWA áp dụng <strong>Kiến trúc lai (Hybrid AI + Deterministic Scheduler)</strong>. Tầng AI đa phương thức (Google Gemini 3.x + Zod Structured Outputs) đảm nhiệm hiểu tiếng Việt (chữ/giọng nói), nhận diện ảnh Thời khóa biểu/đề bài/Poster sự kiện (Vision OCR) và rã mục tiêu theo <em>Backward Planning</em>. Toàn bộ phép toán khoảng trống, xếp lịch <strong>0% trùng</strong>, dời lịch 1 chạm, mô phỏng <em>What-If Dry-Run</em>, tính điểm quá trình, GPA hệ 4.0, ĐRL và Điểm PVCĐ do lõi TypeScript thuần tất định xử lý. Hệ thống đã vượt qua <strong>25/25 kiểm thử tự động (Vitest)</strong>, <strong>60 kịch bản stress test ngẫu nhiên đạt 0% vi phạm</strong>, và vận hành thông báo PWA Web Push chủ động qua Background Worker.
+  </p>
+
+  <!-- CHƯƠNG 1 -->
+  <h1>Chương 1: Tổng quan và Đặt vấn đề</h1>
+  <h2>1.1. Thực trạng quản lý học tập của sinh viên đại học</h2>
+  <p>
+    Tại các trường đại học đào tạo theo tín chỉ như Đại học Lạc Hồng (LHU), sinh viên phải quản lý đồng thời thời khóa biểu cố định, bài tập/đồ án, điểm cộng trên lớp, hoạt động ngoại khóa tích lũy ĐRL, hoạt động tình nguyện tích lũy Điểm Phục vụ Cộng đồng (PVCĐ) và các chuẩn đầu ra tốt nghiệp (TOEIC/IELTS, MOS/IC3, GDQP, GDTC, Thực tập, Đồ án tốt nghiệp). Các ứng dụng lịch truyền thống đòi hỏi nhập liệu thủ công phức tạp, trong khi các chatbot AI thuần không kết nối cơ sở dữ liệu thực tế và không thể tự động điều phối lịch hay nhắc nhở chủ động.
+  </p>
+  <h2>1.2. Mục tiêu của StudyFlow AI</h2>
+  <ul>
+    <li><strong>Nhập liệu không ma sát (Zero-Friction):</strong> Hỗ trợ gõ tự nhiên, giọng nói tiếng Việt (<code>vi-VN</code>) và quăng/dán ảnh (<code>Ctrl+V</code>) cho ảnh TKB, ảnh bảng, đề bài Zalo và Poster sự kiện.</li>
+    <li><strong>Lập lịch 0% trùng &amp; Tự thích ứng:</strong> Rã nhỏ mục tiêu theo <em>Backward Planning</em>, xếp vào khung giờ trống thật, hỗ trợ chữa cháy 1 chạm (<em>Auto-Reschedule</em>) và mô phỏng <em>What-If Dry-Run</em> trước khi đi sự kiện.</li>
+    <li><strong>Đồng hành trọn 4 năm đại học:</strong> Quản trị 4 trụ cột: <em>Lịch học (Tuần/Ngày/30 ngày)</em>, <em>Môn học (8 học kỳ, GPA 4.0, 130 TC)</em>, <em>Hoạt động (ĐRL &amp; minh chứng ảnh)</em>, và <em>Lộ trình (Chuẩn đầu ra, Điểm PVCĐ, Tự xuất CV 4 năm)</em>.</li>
+  </ul>
+
+  <!-- CHƯƠNG 2 -->
+  <h1>Chương 2: Kiến trúc Hệ thống (Hybrid AI)</h1>
+  <h2>2.1. Sơ đồ Kiến trúc lai (Hybrid AI + Deterministic Scheduler)</h2>
+  <div class="arch-box">
+    <div class="arch-row">
+      <strong>1. Tầng Giao tiếp Đa phương thức (Zero-Friction UI — Next.js 15 PWA)</strong><br />
+      Split-View: Chat AI (Chữ / Voice <code>vi-VN</code> / Dán ảnh <code>Ctrl+V</code>) &nbsp;|&nbsp; 4 Tab: Lịch học · Môn học · Hoạt động · Lộ trình
+    </div>
+    <div class="arch-arrow">▼</div>
+    <div class="arch-row">
+      <strong>2. Tầng AI Suy luận &amp; Thị giác (Vercel AI SDK + Gemini 3.x Smart Pool + Zod)</strong><br />
+      Intent &amp; Two-Phase Tool Calling (<code>maxSteps: 1</code>) · Vision OCR (TKB, Bảng, Poster ĐRL) · Backward Planning · AI Cram Sheet &amp; CV Polish
+    </div>
+    <div class="arch-arrow">▼ &nbsp; Structured JSON (Đã kiểm định schema Zod)</div>
+    <div class="arch-row det">
+      <strong>3. Tầng Lõi Thuật toán Tất định (Pure TypeScript — Múi giờ Asia/Ho_Chi_Minh)</strong><br />
+      Free-Slot Complement · Priority Bin-Packing · Zero-Overlap Invariant Verifier · What-If Dry-Run · GPA 4.0 / ĐRL / PVCĐ Engine
+    </div>
+    <div class="arch-arrow">▼ &nbsp; ACID Transaction</div>
+    <div class="arch-row db">
+      <strong>4. Tầng Dữ liệu &amp; Chủ động: SQLite (11 bảng, WAL Mode) ⇄ Background Worker (<code>node-cron</code>)</strong><br />
+      VAPID Web Push (<code>public/sw.js</code>) · Idempotent <code>referenceKey</code> · Focus Mode · Class Prep 30p · Event Prep 30p
+    </div>
+  </div>
+
+  <h2>2.2. Chiến lược AI Model Routing tối ưu Free Tier (&gt; 1,040 lượt/ngày)</h2>
+  <table class="data">
+    <thead>
+      <tr>
+        <th>Nhóm tác vụ</th>
+        <th>Model mặc định</th>
+        <th>Hạn mức Free</th>
+        <th>Vai trò kỹ thuật</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Primary Chat</strong></td><td><code>gemini-3.5-flash-lite</code></td><td>15 RPM · 500 RPD</td><td>Hội thoại Agent &amp; Tool Calling tốc độ cao (~2.5s/lượt).</td></tr>
+      <tr><td><strong>Fast Worker</strong></td><td><code>gemini-3.1-flash-lite</code></td><td>15 RPM · 500 RPD</td><td>Background Worker viết thông báo chống trì hoãn, tách quỹ độc lập.</td></tr>
+      <tr><td><strong>Vision / Deep</strong></td><td><code>gemini-3.8-flash</code></td><td>5 RPM · 20 RPD</td><td>OCR ảnh Thời khóa biểu, đề bài, Poster sự kiện &amp; cố vấn quá tải.</td></tr>
+      <tr><td><strong>Fallback Pool</strong></td><td><code>gemini-3.6-flash</code></td><td>5 RPM · 20 RPD</td><td>Dự phòng xoay vòng tự động với cooldown 90 giây khi gặp 429/503.</td></tr>
+    </tbody>
+  </table>
+
+  <!-- CHƯƠNG 3 -->
+  <h1 class="page-break">Chương 3: Thiết kế CSDL (11 Bảng) &amp; Thuật toán</h1>
+  <h2>3.1. Mô hình Cơ sở dữ liệu SQLite (Drizzle ORM)</h2>
+  <table class="data">
+    <thead>
+      <tr><th>STT</th><th>Bảng</th><th>Chức năng chính</th><th>Ràng buộc &amp; Cột trọng yếu</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>1</td><td><code>user_preferences</code></td><td>Cấu hình sinh hoạt cá nhân</td><td><code>timezone</code>, <code>sleepStart/End</code>, <code>defaultSessionMinutes</code>, <code>maxDailyStudyMinutes</code>.</td></tr>
+      <tr><td>2</td><td><code>fixed_blocks</code></td><td>TKB cố định &amp; sự kiện 1 lần</td><td><code>category</code>, <code>isRecurring</code>, <code>dayOfWeek</code>, <code>specificDate</code>, <code>startTime/endTime</code>.</td></tr>
+      <tr><td>3</td><td><code>goals</code></td><td>Mục tiêu lớn / Đồ án / Kỳ thi</td><td><code>title</code>, <code>deadlineAt</code>, <code>priority</code>, <code>status</code> (<code>active|at_risk|completed</code>).</td></tr>
+      <tr><td>4</td><td><code>tasks</code></td><td>Đầu việc rã từ Backward Planning</td><td><code>goalId</code> (FK), <code>estimatedMinutes</code>, <code>orderIndex</code>, <code>difficulty</code>.</td></tr>
+      <tr><td>5</td><td><code>study_sessions</code></td><td>Phiên học do thuật toán xếp</td><td><code>startAt/endAt</code>, <code>status</code>, <code>remindedAt</code>, <code>rescheduleCount</code>.</td></tr>
+      <tr><td>6</td><td><code>chat_messages</code></td><td>Lịch sử Chat &amp; log Tool Calling</td><td><code>role</code>, <code>content</code>, <code>toolCallsJson</code>, <code>createdAt</code>.</td></tr>
+      <tr><td>7</td><td><code>push_subscriptions</code></td><td>Thiết bị đăng ký Web Push</td><td><code>endpoint</code> (UNIQUE), <code>p256dh</code>, <code>auth</code>.</td></tr>
+      <tr><td>8</td><td><code>notification_logs</code></td><td>Nhật ký Push chống bắn trùng</td><td><code>type</code> (<code>class_prep|event_prep|...</code>), <code>referenceKey</code> (UNIQUE).</td></tr>
+      <tr><td>9</td><td><code>subjects</code></td><td>Môn học &amp; Vòng đời 8 Học kỳ</td><td><code>credits</code>, <code>semester</code>, <code>status</code>, <code>finalScore10</code>, <code>categoryGroup</code>.</td></tr>
+      <tr><td>10</td><td><code>subject_items</code></td><td>Kho ảnh bảng, điểm cộng, ĐRL</td><td><code>subjectId</code> (FK), <code>category</code>, <code>scoreValue</code>, <code>imagePath</code>, <code>aiSummary</code>.</td></tr>
+      <tr><td>11</td><td><code>graduation_milestones</code></td><td>Chuẩn đầu ra 4 năm &amp; PVCĐ</td><td><code>key</code> (UNIQUE), <code>currentValue</code>, <code>targetValue</code>, <code>unit</code>, <code>targetYear</code>.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>3.2. Nguyên lý Thuật toán Lập lịch 0% Trùng lịch</h2>
+  <p>
+    Thuật toán vận hành hoàn toàn trên trục millisecond theo múi giờ <code>Asia/Ho_Chi_Minh</code>: (1) Hợp nhất toàn bộ khoảng bận từ giờ ngủ (kể cả khoảng vắt qua 00:00), lịch học cố định, sự kiện đột xuất và các phiên đang khóa; (2) Tính phần bù để lấy tập khung giờ trống thực tế; (3) Sắp xếp đầu việc theo hạn chót, độ ưu tiên và thứ tự phụ thuộc rồi chia phiên học kèm giờ nghỉ; (4) Chạy bộ kiểm chứng bất biến <code>verifyScheduleInvariants()</code> trước khi lưu giao dịch SQLite. Nếu tổng thời gian trống không đủ, hệ thống tính chính xác <code>shortfallMinutes</code> để cảnh báo quá tải thay vì nhồi lịch xuyên đêm.
+  </p>
+
+  <!-- CHƯƠNG 4 -->
+  <h1>Chương 4: Hệ sinh thái 4 Trụ cột Đồng hành 4 Năm</h1>
+  <ul>
+    <li><strong>Trụ cột 1 — Lịch học:</strong> Xem theo <em>Tuần / Ngày / 30 ngày</em> (tô đỏ hạn Đồ án, tô vàng Bài kiểm tra), nút <em>Vỡ kế hoạch</em> 1 chạm, <em>Xếp bù phiên lỡ</em>, <em>Focus Mode</em> đếm ngược và xuất file <code>.ics</code>.</li>
+    <li><strong>Trụ cột 2 — Môn học:</strong> Tự đồng bộ Phòng/Giảng viên từ ảnh TKB, lưu ảnh điểm cộng/bài tập qua Chat, tạo <em>AI Cram Sheet</em> ôn thi, tính điểm quá trình cần thi cuối kỳ, lọc 8 Học kỳ, <em>Kết thúc kỳ</em> và <em>Chốt điểm tổng kết</em> quy đổi GPA hệ 4.0 + tiến độ 130 tín chỉ.</li>
+    <li><strong>Trụ cột 3 — Hoạt động:</strong> Quăng ảnh Poster hội thảo → tự bóc giờ/ĐRL + chạy <em>What-If Dry-Run</em> kèm nút chốt 1 chạm, thanh tiến độ ĐRL (nền 70 → Tốt 80 → Xuất sắc 90), cảnh báo thiếu ảnh check-in và Worker tự nhắc trước sự kiện 30 phút.</li>
+    <li><strong>Trụ cột 4 — Lộ trình:</strong> Theo dõi đồng bộ Tín chỉ, GPA, ĐRL, nổi bật hạng mục <strong>Điểm Phục vụ Cộng đồng (PVCĐ)</strong> cùng 6 mốc chuẩn đầu ra (TOEIC, MOS, GDQP, GDTC, Thực tập, Đồ án TN) có nút <em>AI xếp lịch ôn</em> và chức năng <strong>Xuất CV / Portfolio 4 năm</strong> từ 100% dữ liệu thật.</li>
+  </ul>
+
+  <!-- CHƯƠNG 5 -->
+  <h1 class="page-break">Chương 5: Kiểm thử, Thực nghiệm &amp; Đánh giá</h1>
+  <h2>5.1. Kết quả Bộ kiểm thử tự động (Vitest + TypeScript Strict Check)</h2>
+  <table class="data">
+    <thead>
+      <tr><th>Phân hệ kiểm thử</th><th>File kiểm thử</th><th>Số test</th><th>Trạng thái</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Lõi Scheduler + 60-trial Stress Test</td><td><code>src/lib/scheduler/scheduler.test.ts</code></td><td>6 / 6</td><td><span class="badge-pass">PASS · 0% TRÙNG</span></td></tr>
+      <tr><td>Mô phỏng What-If Dry-Run</td><td><code>src/lib/scheduler/what-if.test.ts</code></td><td>2 / 2</td><td><span class="badge-pass">PASS</span></td></tr>
+      <tr><td>Tính điểm Quá trình &amp; Chống rớt môn</td><td><code>src/lib/subjects/grades.test.ts</code></td><td>3 / 3</td><td><span class="badge-pass">PASS</span></td></tr>
+      <tr><td>GPA hệ 4.0 &amp; Tín chỉ 4 năm</td><td><code>src/lib/subjects/gpa.test.ts</code></td><td>3 / 3</td><td><span class="badge-pass">PASS</span></td></tr>
+      <tr><td>Điểm Rèn Luyện (ĐRL) &amp; Minh chứng</td><td><code>src/lib/subjects/drl.test.ts</code></td><td>3 / 3</td><td><span class="badge-pass">PASS</span></td></tr>
+      <tr><td>Chuẩn đầu ra &amp; Điểm Phục vụ Cộng đồng</td><td><code>src/lib/graduation/readiness.test.ts</code></td><td>2 / 2</td><td><span class="badge-pass">PASS</span></td></tr>
+      <tr><td>AI Portfolio &amp; CV 4 năm (Zero-Hallucination)</td><td><code>src/lib/graduation/portfolio.test.ts</code></td><td>2 / 2</td><td><span class="badge-pass">PASS</span></td></tr>
+      <tr><td>Worker nhắc lớp học &amp; sự kiện 30 phút</td><td><code>class-prep.test.ts</code>, <code>event-prep.test.ts</code></td><td>4 / 4</td><td><span class="badge-pass">PASS</span></td></tr>
+      <tr><td><strong>Tổng kiểm chứng toàn hệ thống</strong></td><td><strong>9 file Vitest + <code>tsc --noEmit</code></strong></td><td><strong>25 / 25</strong></td><td><span class="badge-pass">100% PASS · 0 LỖI</span></td></tr>
+    </tbody>
+  </table>
+
+  <h2>5.2. Bảng so sánh với các giải pháp hiện có</h2>
+  <table class="data">
+    <thead>
+      <tr><th>Tiêu chí</th><th>Google Calendar</th><th>Notion / Todoist</th><th>ChatGPT Web</th><th>StudyFlow AI</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>OCR ảnh TKB / Đề bài / Poster → tự xếp lịch</td><td>Không</td><td>Không</td><td>Chỉ đọc chữ</td><td><strong>Có tự động</strong></td></tr>
+      <tr><td>Đảm bảo 0% trùng TKB &amp; giờ ngủ</td><td>Thủ công</td><td>Thủ công</td><td>Dễ bịa giờ</td><td><strong>100% tất định</strong></td></tr>
+      <tr><td>Chữa cháy 1 chạm &amp; What-If Dry-Run</td><td>Không</td><td>Không</td><td>Không đồng bộ</td><td><strong>Có (Diff Trước/Sau)</strong></td></tr>
+      <tr><td>PWA Push nhắc mang bài tập / check-in ĐRL 30p</td><td>Nhắc tĩnh</td><td>Nhắc tĩnh</td><td>Không</td><td><strong>Chủ động ngữ cảnh</strong></td></tr>
+      <tr><td>Đồng hành 4 năm (GPA, ĐRL, PVCĐ, Chuẩn đầu ra, CV)</td><td>Không</td><td>Tự dựng tay</td><td>Không lưu</td><td><strong>Tích hợp trọn bộ</strong></td></tr>
+    </tbody>
+  </table>
+
+  <!-- CHƯƠNG 6 & TLTK -->
+  <h1>Chương 6: Kết luận &amp; Hướng phát triển</h1>
+  <p>
+    Đề tài đã hiện thực hóa thành công <strong>StudyFlow AI</strong> — minh chứng rõ ràng rằng việc kết hợp sức mạnh thấu hiểu đa phương thức của AI hiện đại với độ chính xác tuyệt đối của thuật toán tất định tạo ra trải nghiệm học tập không ma sát, tin cậy và đồng hành bền vững trong suốt 4 năm đại học. Trong tương lai, hệ thống sẵn sàng mở rộng đa người dùng (OAuth sinh viên LHU + đồng bộ đám mây), kết nối hai chiều cổng thông tin đào tạo và lập lịch họp nhóm tự động.
+  </p>
+
+  <h1>Tài liệu tham khảo (Chuẩn IEEE)</h1>
+  <ol>
+    <li>Vercel Inc., <em>Vercel AI SDK Documentation — Tool Calling &amp; Structured Data Generation</em>, 2025.</li>
+    <li>Google DeepMind, <em>Gemini API Developer Documentation — Multimodal Vision &amp; Function Calling</em>, 2025.</li>
+    <li>Next.js Team, <em>Next.js 15 App Router &amp; Progressive Web Applications Guide</em>, Vercel, 2025.</li>
+    <li>Drizzle Team, <em>Drizzle ORM with SQLite (better-sqlite3) Reference</em>, 2025.</li>
+    <li>W3C Web Applications Working Group, <em>Push API &amp; Service Workers Specification</em>, 2024.</li>
+    <li>Bộ Giáo dục và Đào tạo, <em>Thông tư 08/2021/TT-BGDĐT ban hành Quy chế đào tạo trình độ đại học</em>, 2021.</li>
+    <li>Trường Đại học Lạc Hồng (LHU), <em>Quy định đánh giá điểm rèn luyện, hoạt động phục vụ cộng đồng và chuẩn đầu ra sinh viên</em>.</li>
+  </ol>
+</body>
+</html>

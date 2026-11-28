@@ -19,6 +19,7 @@ import {
   parseHHMM,
   toVNDateParts,
 } from "@/lib/scheduler/timezone";
+import { Calendar30DayView } from "./Calendar30DayView";
 import {
   DAY_LABELS_SHORT,
   type FixedBlockDTO,
@@ -77,7 +78,7 @@ export function CalendarWorkspace({
     [nowMs, anchorDate]
   );
 
-  const [viewMode, setViewMode] = useState<"week" | "day">("week");
+  const [viewMode, setViewMode] = useState<"week" | "day" | "month30">("week");
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [goalMenuOpen, setGoalMenuOpen] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -125,12 +126,16 @@ export function CalendarWorkspace({
   );
 
   const navigate = (direction: -1 | 1) => {
-    const step = viewMode === "week" ? 7 : 1;
+    const step = viewMode === "month30" ? 30 : viewMode === "week" ? 7 : 1;
     setAnchorDate((prev) => addDaysVN(prev, direction * step));
   };
 
   const rangeLabel =
-    viewMode === "day"
+    viewMode === "month30"
+      ? `30 ngày: ${formatDayMonth(anchorDate)} – ${formatDayMonth(
+          addDaysVN(anchorDate, 30)
+        )}/${addDaysVN(anchorDate, 30).slice(0, 4)}`
+      : viewMode === "day"
       ? `Ngày ${formatDayMonth(visibleDates[0])}/${visibleDates[0].slice(0, 4)}`
       : `${formatDayMonth(visibleDates[0])} – ${formatDayMonth(
           visibleDates[6]
@@ -281,7 +286,7 @@ export function CalendarWorkspace({
               <button
                 type="button"
                 onClick={() => setViewMode("week")}
-                className={`rounded-lg px-3 py-1 font-semibold transition ${
+                className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                   viewMode === "week"
                     ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-900 dark:text-blue-400"
                     : "text-slate-500"
@@ -292,7 +297,7 @@ export function CalendarWorkspace({
               <button
                 type="button"
                 onClick={() => setViewMode("day")}
-                className={`rounded-lg px-3 py-1 font-semibold transition ${
+                className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                   viewMode === "day"
                     ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-900 dark:text-blue-400"
                     : "text-slate-500"
@@ -300,16 +305,43 @@ export function CalendarWorkspace({
               >
                 Ngày
               </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("month30")}
+                className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                  viewMode === "month30"
+                    ? "bg-white text-rose-600 shadow-2xs dark:bg-slate-900 dark:text-rose-400"
+                    : "text-slate-500"
+                }`}
+              >
+                30 ngày
+              </button>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Calendar Scrollable Grid */}
-      <div
-        ref={scrollContainerRef}
-        className="flex-1 overflow-auto"
-      >
+      {/* Calendar Body: 30-Day Overview OR Time-Grid (Week/Day) */}
+      {viewMode === "month30" ? (
+        <div className="min-h-0 flex-1">
+          <Calendar30DayView
+            anchorDate={anchorDate}
+            todayVN={todayVN}
+            goals={
+              selectedGoalId
+                ? goals.filter((g) => g.id === selectedGoalId)
+                : goals
+            }
+            sessions={activeSessions}
+            fixedBlocks={fixedBlocks}
+            onPickDay={(dateStr) => {
+              setAnchorDate(dateStr);
+              setViewMode("day");
+            }}
+          />
+        </div>
+      ) : (
+        <div ref={scrollContainerRef} className="flex-1 overflow-auto">
         <div className={viewMode === "week" ? "min-w-[680px]" : "min-w-full"}>
           {/* Sticky Day Headers */}
           <div className="sticky top-0 z-20 flex border-b border-slate-200 bg-white/95 backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900/95">
@@ -561,7 +593,8 @@ export function CalendarWorkspace({
             </div>
           </div>
         </div>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

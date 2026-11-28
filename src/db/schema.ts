@@ -2,6 +2,7 @@ import {
   sqliteTable,
   text,
   integer,
+  real,
   uniqueIndex,
   index,
 } from "drizzle-orm/sqlite-core";
@@ -161,6 +162,7 @@ export const notificationLogs = sqliteTable(
         "evening_checkin",
         "overload_alert",
         "class_prep",
+        "event_prep",
         "demo_test",
       ],
     }).notNull(),
@@ -175,7 +177,7 @@ export const notificationLogs = sqliteTable(
   (table) => [uniqueIndex("notification_ref_unique").on(table.referenceKey)]
 );
 
-// 9. Danh sách môn học (Smart Subject Hub)
+// 9. Danh sách môn học (Smart Subject Hub & 4-Year Academic Tracker)
 export const subjects = sqliteTable("subjects", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -183,6 +185,16 @@ export const subjects = sqliteTable("subjects", {
   lecturer: text("lecturer"),
   room: text("room"),
   credits: integer("credits"),
+  semester: text("semester").notNull().default("HK1 2026-2027"),
+  status: text("status", { enum: ["active", "completed", "archived"] })
+    .notNull()
+    .default("active"),
+  finalScore10: real("final_score_10"),
+  categoryGroup: text("category_group", {
+    enum: ["general", "foundation", "major", "elective"],
+  })
+    .notNull()
+    .default("major"),
   color: text("color").notNull().default("#2563eb"),
   notes: text("notes"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
@@ -216,6 +228,28 @@ export const subjectItems = sqliteTable(
   ]
 );
 
+// 11. Checklist Chuẩn đầu ra 4 năm & Điểm Phục vụ Cộng đồng (Phase 8C)
+export const graduationMilestones = sqliteTable("graduation_milestones", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(), // community_service | english_cert | it_cert | defense_ed | physical_ed | internship | thesis
+  title: text("title").notNull(),
+  category: text("category", {
+    enum: ["community", "certificate", "mandatory_course", "career"],
+  }).notNull(),
+  status: text("status", {
+    enum: ["not_started", "in_progress", "completed"],
+  })
+    .notNull()
+    .default("not_started"),
+  currentValue: real("current_value").notNull().default(0),
+  targetValue: real("target_value").notNull().default(1),
+  unit: text("unit").notNull().default("mục"), // VD: "điểm PVCĐ", "điểm TOEIC", "học phần", "chứng chỉ"
+  targetYear: integer("target_year").notNull().default(4), // Năm 1..4 khuyến nghị hoàn thành
+  deadlineDate: text("deadline_date"), // YYYY-MM-DD (tùy chọn)
+  notes: text("notes"),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
+
 // Exported inferred types
 export type UserPreference = typeof userPreferences.$inferSelect;
 export type NewUserPreference = typeof userPreferences.$inferInsert;
@@ -233,4 +267,6 @@ export type NotificationLog = typeof notificationLogs.$inferSelect;
 export type Subject = typeof subjects.$inferSelect;
 export type NewSubject = typeof subjects.$inferInsert;
 export type SubjectItem = typeof subjectItems.$inferSelect;
+export type GraduationMilestone = typeof graduationMilestones.$inferSelect;
+export type NewGraduationMilestone = typeof graduationMilestones.$inferInsert;
 export type NewSubjectItem = typeof subjectItems.$inferInsert;

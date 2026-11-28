@@ -68,7 +68,12 @@ export function DemoToolkitModal({
   const [browserSubscribed, setBrowserSubscribed] = useState(false);
   const [recentLogs, setRecentLogs] = useState<NotificationLogDTO[]>([]);
   const [scenario, setScenario] = useState<
-    "session_reminder" | "class_prep" | "morning_brief" | "evening_checkin" | "demo_test"
+    | "session_reminder"
+    | "class_prep"
+    | "event_prep"
+    | "morning_brief"
+    | "evening_checkin"
+    | "demo_test"
   >("class_prep");
   const [busyPush, setBusyPush] = useState(false);
   const [busyTest, setBusyTest] = useState(false);
@@ -331,6 +336,7 @@ export function DemoToolkitModal({
                       e.target.value as
                         | "session_reminder"
                         | "class_prep"
+                        | "event_prep"
                         | "morning_brief"
                         | "evening_checkin"
                         | "demo_test"
@@ -340,6 +346,9 @@ export function DemoToolkitModal({
                 >
                   <option value="class_prep">
                     🎒 Nhắc trước giờ lên lớp 30p (Bài tập & ảnh điểm cộng môn)
+                  </option>
+                  <option value="event_prep">
+                    🎫 Nhắc trước sự kiện trường 30p (Thẻ SV & chụp ảnh check-in ĐRL)
                   </option>
                   <option value="session_reminder">
                     ⏰ Nhắc trước giờ tự học (bấm vào mở Focus Mode ngay)

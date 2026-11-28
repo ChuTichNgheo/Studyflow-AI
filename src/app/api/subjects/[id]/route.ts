@@ -11,6 +11,10 @@ const patchSubjectSchema = z.object({
   lecturer: z.string().trim().max(80).nullable().optional(),
   room: z.string().trim().max(50).nullable().optional(),
   credits: z.number().int().min(1).max(15).nullable().optional(),
+  semester: z.string().trim().min(2).max(40).optional(),
+  status: z.enum(["active", "completed", "archived"]).optional(),
+  finalScore10: z.number().min(0).max(10).nullable().optional(),
+  categoryGroup: z.enum(["general", "foundation", "major", "elective"]).optional(),
   color: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)

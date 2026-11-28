@@ -33,6 +33,10 @@ import {
   findUpcomingClassesInWindow,
   matchSubjectForClassTitle,
 } from "@/lib/push/class-prep";
+import {
+  buildEventPrepContext,
+  findUpcomingCampusEventsInWindow,
+} from "@/lib/push/event-prep";
 import { sendPushToAllSubscribers } from "@/lib/push/web-push";
 import {
   MINUTE_MS,
@@ -216,6 +220,44 @@ async function runWorkerTick() {
         if (!res.alreadySent) {
           console.log(
             `[StudyFlow Worker] Class Prep for "${prep.className}" -> ${res.sentDevices}/${res.totalSubscribers} device(s)`
+          );
+        }
+      }
+    }
+
+    // 5. Proactive Campus Event Prep (Chặng 7B): Trước sự kiện trường / hoạt động ĐRL 30 phút
+    //    Nhắc mang thẻ SV quét QR & chụp 1 ảnh check-in làm minh chứng Điểm Rèn Luyện!
+    const upcomingEvents = findUpcomingCampusEventsInWindow(nowMs, allFixed, 30);
+    if (upcomingEvents.length > 0) {
+      const allSubjects = db.select().from(subjects).all();
+      for (const ev of upcomingEvents) {
+        const ctx = buildEventPrepContext({
+          eventTitle: ev.block.title,
+          startTime: ev.block.startTime,
+          endTime: ev.block.endTime,
+          minutesUntilStart: ev.minutesUntilStart,
+          subjects: allSubjects,
+        });
+
+        const copy = await draftAntiProcrastinationCopy({
+          scenario: "event_prep",
+          eventTitle: ctx.eventTitle,
+          eventStartTime: ctx.startTime,
+          minutesUntilEvent: ctx.minutesUntilStart,
+          isDrlEvent: ctx.isDrlEvent,
+        });
+
+        const res = await sendPushToAllSubscribers({
+          type: "event_prep",
+          referenceKey: `event_prep:${ev.block.id}:${ev.dateStr}`,
+          title: copy.title,
+          body: copy.body,
+          url: ctx.drlSubjectId ? `/?subject=${ctx.drlSubjectId}` : "/",
+        });
+
+        if (!res.alreadySent) {
+          console.log(
+            `[StudyFlow Worker] Event Prep for "${ctx.eventTitle}" -> ${res.sentDevices}/${res.totalSubscribers} device(s)`
           );
         }
       }

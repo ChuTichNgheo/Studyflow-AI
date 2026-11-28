@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { fixedBlocks, subjectItems, subjects } from "@/db/schema";
@@ -10,12 +10,20 @@ import {
 } from "@/lib/ai/subject-vault";
 
 const createSubjectSchema = z.object({
-  action: z.enum(["create", "sync_from_timetable"]).default("create"),
+  action: z
+    .enum(["create", "sync_from_timetable", "archive_semester"])
+    .default("create"),
   name: z.string().trim().min(1).max(120).optional(),
   code: z.string().trim().max(30).nullable().optional(),
   lecturer: z.string().trim().max(80).nullable().optional(),
   room: z.string().trim().max(50).nullable().optional(),
   credits: z.number().int().min(1).max(15).nullable().optional(),
+  semester: z.string().trim().min(2).max(40).optional(),
+  status: z.enum(["active", "completed", "archived"]).optional(),
+  finalScore10: z.number().min(0).max(10).nullable().optional(),
+  categoryGroup: z
+    .enum(["general", "foundation", "major", "elective"])
+    .optional(),
   color: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
@@ -62,6 +70,10 @@ export async function GET() {
         lecturer: subj.lecturer,
         room: subj.room,
         credits: subj.credits,
+        semester: subj.semester || "HK1 2026-2027",
+        status: subj.status || "active",
+        finalScore10: subj.finalScore10 ?? null,
+        categoryGroup: subj.categoryGroup || "major",
         color: subj.color,
         notes: subj.notes,
         createdAt: subj.createdAt.getTime(),
@@ -126,6 +138,41 @@ export async function POST(request: Request) {
       });
     }
 
+    if (parsed.data.action === "archive_semester") {
+      const targetSemester = parsed.data.semester?.trim();
+      if (!targetSemester) {
+        return NextResponse.json(
+          { error: "Vui lòng chọn học kỳ cần kết thúc." },
+          { status: 400 }
+        );
+      }
+
+      const activeInSemester = db
+        .select()
+        .from(subjects)
+        .where(
+          and(eq(subjects.semester, targetSemester), eq(subjects.status, "active"))
+        )
+        .all();
+
+      for (const s of activeInSemester) {
+        db.update(subjects)
+          .set({ status: "completed" })
+          .where(eq(subjects.id, s.id))
+          .run();
+      }
+
+      return NextResponse.json({
+        archived: true,
+        semester: targetSemester,
+        updatedCount: activeInSemester.length,
+        message:
+          activeInSemester.length > 0
+            ? `Đã kết thúc ${targetSemester} (${activeInSemester.length} môn chuyển sang Đã hoàn thành — dữ liệu & điểm vẫn được lưu giữ nguyên vẹn!).`
+            : `Tất cả môn trong ${targetSemester} đã được đóng gói trước đó.`,
+      });
+    }
+
     if (!parsed.data.name) {
       return NextResponse.json(
         { error: "Vui lòng nhập tên môn học." },
@@ -139,7 +186,16 @@ export async function POST(request: Request) {
       code: parsed.data.code || null,
       lecturer: parsed.data.lecturer || null,
       room: parsed.data.room || null,
-      credits: parsed.data.credits ?? null,
+      credits: parsed.data.credits ?? 3,
+      semester: parsed.data.semester || "HK1 2026-2027",
+      status:
+        parsed.data.status ||
+        (parsed.data.finalScore10 !== null &&
+        parsed.data.finalScore10 !== undefined
+          ? ("completed" as const)
+          : ("active" as const)),
+      finalScore10: parsed.data.finalScore10 ?? null,
+      categoryGroup: parsed.data.categoryGroup || ("major" as const),
       color: parsed.data.color || pickSubjectColor(),
       notes: parsed.data.notes || null,
       createdAt: new Date(),

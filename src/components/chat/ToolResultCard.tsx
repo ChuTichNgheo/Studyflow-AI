@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -8,9 +9,11 @@ import {
   CalendarClock,
   CheckCircle2,
   ExternalLink,
+  Loader2,
   Maximize2,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 import type { LightboxPhotoPayload } from "@/components/subjects/SubjectsWorkspace";
 import type { ToolResultDTO } from "@/types/studyflow";
@@ -60,23 +63,87 @@ interface GradePayload {
   targets?: GradeTargetRow[];
 }
 
+interface WhatIfEventPayload {
+  title: string;
+  dateStr: string;
+  startTime: string;
+  endTime: string;
+  location?: string | null;
+}
+
+interface WhatIfPayload {
+  event?: WhatIfEventPayload;
+  canAttendSafely?: boolean;
+  conflictingSessionsCount?: number;
+  shortfallMinutes?: number;
+  movedPreview?: ChangeDiff[];
+}
+
+interface DrlPayload {
+  baseScore?: number;
+  earnedPoints?: number;
+  totalScore?: number;
+  maxScore?: number;
+  rank?: string;
+  pointsToGood?: number;
+  pointsToExcellent?: number;
+  activitiesCount?: number;
+  verifiedProofCount?: number;
+  missingProofCount?: number;
+  transparencyNote?: string;
+}
+
+interface AcademicProgressPayload {
+  targetGraduationCredits?: number;
+  earnedCredits?: number;
+  inProgressCredits?: number;
+  progressPercent?: number;
+  cumulativeGpa4?: number | null;
+  cumulativeGpa10?: number | null;
+  standing?: string;
+  requiredFutureGpaForHonors?: number | null;
+  alerts?: string[];
+}
+
+interface GraduationReadinessPayload {
+  overallPercent?: number;
+  completedItems?: number;
+  totalItems?: number;
+  communityService?: {
+    currentPoints?: number;
+    targetPoints?: number;
+    percent?: number;
+    remainingPoints?: number;
+  };
+  nextRecommendedActions?: string[];
+}
+
 interface ToolResultCardProps {
   result: ToolResultDTO;
   onOpenSubject?: (subjectId: string) => void;
   onOpenLightbox?: (payload: LightboxPhotoPayload) => void;
+  onCommitWhatIfEvent?: (event: WhatIfEventPayload) => Promise<void>;
 }
 
 export function ToolResultCard({
   result,
   onOpenSubject,
   onOpenLightbox,
+  onCommitWhatIfEvent,
 }: ToolResultCardProps) {
+  const [committingEvent, setCommittingEvent] = useState(false);
+  const [committedEvent, setCommittedEvent] = useState(false);
+
   const data = result.data || {};
   const overload = data.overload as OverloadPayload | undefined;
   const previewSlots = (data.previewSlots as PreviewSlot[] | undefined) ?? [];
   const changes = (data.changes as ChangeDiff[] | undefined) ?? [];
   const matchedItems =
     (data.matchedItems as MatchedVaultItem[] | undefined) ?? [];
+  const whatIfData =
+    result.toolName === "simulateEventImpact"
+      ? (data as unknown as WhatIfPayload)
+      : undefined;
 
   const isPlan = result.toolName === "createStudyPlan";
   const isResched =
@@ -87,9 +154,15 @@ export function ToolResultCard({
     result.toolName === "saveSubjectNote" ||
     result.toolName === "searchSubjectVault" ||
     result.toolName === "generateSubjectCramSheet" ||
-    result.toolName === "calculateSubjectGradeProgress";
+    result.toolName === "calculateSubjectGradeProgress" ||
+    result.toolName === "getDrlSummary" ||
+    result.toolName === "getFourYearAcademicProgress" ||
+    result.toolName === "getGraduationReadiness";
 
   const gradeData = data.grade as GradePayload | undefined;
+  const drlData = data.drl as DrlPayload | undefined;
+  const academicData = data.academic as AcademicProgressPayload | undefined;
+  const readinessData = data.readiness as GraduationReadinessPayload | undefined;
 
   const savedImagePath =
     typeof data.imagePath === "string" ? data.imagePath : null;
@@ -254,6 +327,83 @@ export function ToolResultCard({
         </div>
       )}
 
+      {/* Thẻ Mô phỏng What-If Dry-Run (Chặng 7A) + Nút 1 chạm Chốt tham gia */}
+      {whatIfData?.event && (
+        <div className="mt-2 space-y-2 border-t border-slate-200/80 pt-2 dark:border-slate-700/70">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              {whatIfData.event.dateStr} · {whatIfData.event.startTime}–
+              {whatIfData.event.endTime}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                whatIfData.canAttendSafely
+                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                  : "bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300"
+              }`}
+            >
+              {whatIfData.canAttendSafely
+                ? "✅ Đi được · Kịp deadline"
+                : `⚠️ Thiếu ${whatIfData.shortfallMinutes ?? 0}p`}
+            </span>
+          </div>
+
+          {whatIfData.movedPreview && whatIfData.movedPreview.length > 0 && (
+            <div className="space-y-1">
+              {whatIfData.movedPreview.slice(0, 3).map((ch, idx) => (
+                <div key={idx} className="text-[11px]">
+                  <p className="truncate font-medium text-slate-700 dark:text-slate-200">
+                    {ch.taskTitle}
+                  </p>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[10px]">
+                    <span className="rounded bg-rose-50 px-1 text-rose-700 line-through dark:bg-rose-950/60 dark:text-rose-300">
+                      {ch.previousRanges[0]}
+                    </span>
+                    <ArrowRight className="h-3 w-3 text-slate-400" />
+                    <span className="rounded bg-emerald-100 px-1 font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                      {ch.newRanges[0] ?? "Quá tải"}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {onCommitWhatIfEvent && (
+            <button
+              type="button"
+              disabled={committingEvent || committedEvent}
+              onClick={async () => {
+                if (!whatIfData.event) return;
+                setCommittingEvent(true);
+                try {
+                  await onCommitWhatIfEvent(whatIfData.event);
+                  setCommittedEvent(true);
+                } finally {
+                  setCommittingEvent(false);
+                }
+              }}
+              className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
+                committedEvent
+                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : "bg-violet-600 text-white hover:bg-violet-700"
+              }`}
+            >
+              {committingEvent ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : committedEvent ? (
+                <CheckCircle2 className="h-3.5 w-3.5" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {committedEvent
+                ? "Đã chốt tham gia & dời lịch (0% trùng)!"
+                : "Chốt tham gia & tự dời phiên bị trùng"}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Bảng mốc điểm thi cuối kỳ cần đạt (Chặng 5B) */}
       {gradeData?.targets && gradeData.targets.length > 0 && (
         <div className="mt-2 space-y-1.5 border-t border-slate-200/80 pt-2 dark:border-slate-700/70">
@@ -283,6 +433,120 @@ export function ToolResultCard({
               {gradeData.assumptionNote}
             </p>
           )}
+        </div>
+      )}
+
+      {/* Thẻ tổng kết Điểm Rèn Luyện ĐRL (Chặng 7B) */}
+      {drlData && typeof drlData.totalScore === "number" && (
+        <div className="mt-2 space-y-1.5 border-t border-slate-200/80 pt-2 dark:border-slate-700/70">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-bold text-violet-700 dark:text-violet-300">
+              {drlData.totalScore}/{drlData.maxScore ?? 100} điểm · Xếp loại {drlData.rank}
+            </span>
+            <span className="font-mono text-[10px] text-slate-500">
+              {drlData.verifiedProofCount ?? 0}/{drlData.activitiesCount ?? 0} có ảnh
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-violet-500 to-emerald-500 transition-all"
+              style={{
+                width: `${Math.min(100, Math.max(0, drlData.totalScore))}%`,
+              }}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
+            <span>
+              Tốt (80):{" "}
+              <strong className="text-emerald-700 dark:text-emerald-400">
+                {(drlData.pointsToGood ?? 0) === 0
+                  ? "Đã đạt"
+                  : `thiếu ${drlData.pointsToGood}đ`}
+              </strong>
+            </span>
+            <span>·</span>
+            <span>
+              Xuất sắc (90):{" "}
+              <strong className="text-violet-700 dark:text-violet-400">
+                {(drlData.pointsToExcellent ?? 0) === 0
+                  ? "Đã đạt"
+                  : `thiếu ${drlData.pointsToExcellent}đ`}
+              </strong>
+            </span>
+            {(drlData.missingProofCount ?? 0) > 0 && (
+              <>
+                <span>·</span>
+                <span className="font-semibold text-amber-600 dark:text-amber-400">
+                  ⚠️ {drlData.missingProofCount} mục thiếu ảnh check-in
+                </span>
+              </>
+            )}
+          </div>
+          {drlData.transparencyNote && (
+            <p className="text-[10px] text-slate-400">
+              {drlData.transparencyNote}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Thẻ Tiến độ 4 năm: GPA & Tín chỉ (Chặng 8B) */}
+      {academicData && typeof academicData.targetGraduationCredits === "number" && (
+        <div className="mt-2 space-y-1.5 border-t border-slate-200/80 pt-2 dark:border-slate-700/70">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-bold text-blue-700 dark:text-blue-300">
+              {academicData.cumulativeGpa4 !== null &&
+              academicData.cumulativeGpa4 !== undefined
+                ? `GPA ${academicData.cumulativeGpa4.toFixed(2)}/4.0 · ${academicData.standing}`
+                : "Chưa chốt điểm tổng kết môn"}
+            </span>
+            <span className="font-mono text-[10px] text-slate-500">
+              {academicData.earnedCredits ?? 0}/{academicData.targetGraduationCredits} TC
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-blue-600 to-emerald-500 transition-all"
+              style={{
+                width: `${Math.min(100, Math.max(0, academicData.progressPercent ?? 0))}%`,
+              }}
+            />
+          </div>
+          {academicData.alerts && academicData.alerts.length > 0 && (
+            <p className="text-[10px] font-medium text-amber-700 dark:text-amber-300">
+              {academicData.alerts[0]}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Thẻ Chuẩn đầu ra 4 năm & Điểm PVCĐ (Chặng 8C) */}
+      {readinessData && typeof readinessData.overallPercent === "number" && (
+        <div className="mt-2 space-y-1.5 border-t border-slate-200/80 pt-2 dark:border-slate-700/70">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-bold text-emerald-700 dark:text-emerald-300">
+              Sẵn sàng ra trường: {readinessData.overallPercent}% ({readinessData.completedItems ?? 0}/{readinessData.totalItems ?? 10})
+            </span>
+            {readinessData.communityService && (
+              <span className="font-mono text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                PVCĐ {readinessData.communityService.currentPoints ?? 0}/{readinessData.communityService.targetPoints ?? 100}
+              </span>
+            )}
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all"
+              style={{
+                width: `${Math.min(100, Math.max(0, readinessData.overallPercent))}%`,
+              }}
+            />
+          </div>
+          {readinessData.nextRecommendedActions &&
+            readinessData.nextRecommendedActions.length > 0 && (
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                Ưu tiên tiếp: {readinessData.nextRecommendedActions[0]}
+              </p>
+            )}
         </div>
       )}
 

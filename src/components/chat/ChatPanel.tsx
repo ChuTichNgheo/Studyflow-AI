@@ -75,6 +75,13 @@ interface ChatPanelProps {
   onSubjectsMutated: () => Promise<void>;
   onOpenSubject?: (subjectId: string) => void;
   onOpenLightbox?: (payload: LightboxPhotoPayload) => void;
+  onCommitWhatIfEvent?: (event: {
+    title: string;
+    dateStr: string;
+    startTime: string;
+    endTime: string;
+    location?: string | null;
+  }) => Promise<void>;
   externalPrompt?: { id: number; text: string } | null;
 }
 
@@ -85,6 +92,7 @@ export function ChatPanel({
   onSubjectsMutated,
   onOpenSubject,
   onOpenLightbox,
+  onCommitWhatIfEvent,
   externalPrompt,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
@@ -391,6 +399,7 @@ export function ChatPanel({
                         result={tr}
                         onOpenSubject={onOpenSubject}
                         onOpenLightbox={onOpenLightbox}
+                        onCommitWhatIfEvent={onCommitWhatIfEvent}
                       />
                     ))}
 

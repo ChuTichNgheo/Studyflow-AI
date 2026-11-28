@@ -7,7 +7,7 @@
 - **ORM:** Drizzle ORM (`drizzle-orm/sqlite-core`).
 - **Driver:** Ưu tiên `better-sqlite3`; nếu máy Windows thiếu C++ Build Tools khi cài native addon thì dùng `@libsql/client` (`url: "file:./data/studyflow.db"`) giữ nguyên 100% schema SQLite.
 
-## 2. Danh sách 10 bảng cốt lõi
+## 2. Danh sách 11 bảng cốt lõi
 
 | Bảng | Vai trò | Cột trọng yếu & Ràng buộc |
 | :--- | :--- | :--- |
@@ -18,9 +18,10 @@
 | `study_sessions` | Khung giờ học cụ thể do Thuật toán xếp | `id`, `taskId` (FK `tasks` cascade), `goalId` (FK `goals` cascade), `startAt`/`endAt` (ms), `status` (`scheduled\|completed\|missed\|rescheduled`), `aiMotivationNote`, `remindedAt`, `rescheduleCount`. |
 | `chat_messages` | Lịch sử hội thoại & log Tool Calling | `id`, `role` (`user\|assistant\|tool`), `content`, `toolCallsJson` (gồm `usedModelId`, `attachedImageUrl`, `toolResults`), `createdAt`. |
 | `push_subscriptions` | Đăng ký Web Push của thiết bị | `id`, `endpoint` (UNIQUE), `p256dh`, `auth`, `userAgent`. |
-| `notification_logs` | Nhật ký Push & khóa chống gửi trùng | `id`, `type` (`session_reminder\|morning_brief\|evening_checkin\|overload_alert\|demo_test`), `referenceKey` (UNIQUE), `title`, `body`, `sentAt`, `status`. |
-| `subjects` | Danh sách Môn học (Smart Subject Hub) | `id`, `name`, `code`, `lecturer`, `room`, `credits`, `color`, `notes`, `createdAt`. |
+| `notification_logs` | Nhật ký Push & khóa chống gửi trùng | `id`, `type` (`session_reminder\|morning_brief\|evening_checkin\|overload_alert\|class_prep\|event_prep\|demo_test`), `referenceKey` (UNIQUE), `title`, `body`, `sentAt`, `status`. |
+| `subjects` | Danh sách Môn học & Vòng đời 4 năm | `id`, `name`, `code`, `lecturer`, `room`, `credits`, `semester` (`HK1 2026-2027`..), `status` (`active\|completed\|archived`), `finalScore10` (`0..10`), `categoryGroup` (`general\|foundation\|major\|elective`), `color`, `notes`, `createdAt`. |
 | `subject_items` | Kho ảnh minh chứng, điểm cộng, ảnh bảng & ghi chú theo môn | `id`, `subjectId` (FK `subjects` cascade), `category` (`bonus_point\|board_note\|homework\|exam_score\|resource`), `title`, `note`, `aiSummary`, `scoreValue`, `tagsJson`, `imagePath` (`/api/uploads/subjects/*`), `capturedAt`. |
+| `graduation_milestones` | Checklist Chuẩn đầu ra 4 năm & Điểm Phục vụ Cộng đồng (Phase 8C) | `id`, `key` (UNIQUE: `community_service\|english_cert\|it_cert\|defense_ed\|physical_ed\|internship\|thesis`), `title`, `category`, `status` (`not_started\|in_progress\|completed`), `currentValue`, `targetValue`, `unit`, `targetYear`, `deadlineDate`, `notes`, `updatedAt`. |
 
 ## 3. Thiết kế trọng tâm & Bất biến dữ liệu
 1. **Tách `tasks` và `study_sessions`:** Một task 180 phút có thể tự tách thành hai phiên 90 phút ở hai tối khác nhau; khi Auto-Reschedule chạy, chỉ các `study_sessions` chưa hoàn thành bị tính lại mà không mất cấu trúc mục tiêu/công việc.

@@ -10,6 +10,7 @@ export type NotificationLogType =
   | "evening_checkin"
   | "overload_alert"
   | "class_prep"
+  | "event_prep"
   | "demo_test";
 
 let vapidConfigured = false;

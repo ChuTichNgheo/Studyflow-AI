@@ -1,6 +1,7 @@
 import { asc, desc } from "drizzle-orm";
 import { StudyFlowWorkspace } from "@/components/StudyFlowWorkspace";
 import { db, getOrCreatePreferences } from "@/db";
+import { getOrCreateGraduationMilestones } from "@/db/graduation";
 import {
   chatMessages,
   fixedBlocks,
@@ -12,6 +13,7 @@ import {
 } from "@/db/schema";
 import type {
   ChatMessageDTO,
+  GraduationMilestoneDTO,
   ScheduleSnapshotDTO,
   SubjectDTO,
   ToolResultDTO,
@@ -176,6 +178,10 @@ export default async function HomePage() {
       lecturer: subj.lecturer,
       room: subj.room,
       credits: subj.credits,
+      semester: subj.semester || "HK1 2026-2027",
+      status: subj.status || "active",
+      finalScore10: subj.finalScore10 ?? null,
+      categoryGroup: subj.categoryGroup || "major",
       color: subj.color,
       notes: subj.notes,
       createdAt: subj.createdAt.getTime(),
@@ -200,11 +206,28 @@ export default async function HomePage() {
     };
   });
 
+  const initialMilestones: GraduationMilestoneDTO[] =
+    getOrCreateGraduationMilestones().map((m) => ({
+      id: m.id,
+      key: m.key,
+      title: m.title,
+      category: m.category,
+      status: m.status,
+      currentValue: m.currentValue,
+      targetValue: m.targetValue,
+      unit: m.unit,
+      targetYear: m.targetYear,
+      deadlineDate: m.deadlineDate,
+      notes: m.notes,
+      updatedAt: m.updatedAt.getTime(),
+    }));
+
   return (
     <StudyFlowWorkspace
       initialSchedule={initialSchedule}
       initialMessages={initialMessages}
       initialSubjects={initialSubjects}
+      initialMilestones={initialMilestones}
     />
   );
 }

@@ -35,7 +35,11 @@ export async function GET() {
       preferredSlots: JSON.parse(pref.preferredSlotsJson),
     },
     fixedBlocks: allFixed,
-    goals: allGoals,
+    goals: allGoals.map((g) => ({
+      ...g,
+      deadlineAt: g.deadlineAt.getTime(),
+      createdAt: g.createdAt.getTime(),
+    })),
     tasks: allTasks,
     sessions: allSessions.map((s) => {
       const task = taskMap.get(s.taskId);

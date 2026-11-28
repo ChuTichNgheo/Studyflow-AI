@@ -18,8 +18,10 @@ import {
   formatVNRange,
   fromVNDateTime,
   planTasksDeterministically,
+  simulateExternalEventImpact,
   toVNDateParts,
   type OverloadReport,
+  type WhatIfSimulationResult,
 } from "@/lib/scheduler";
 import { saveSubjectImageFile } from "@/lib/storage/uploads";
 import { isApiKeyConfigured, withModelFallback } from "./provider";
@@ -126,6 +128,51 @@ export const subjectImageAnalysisSchema = z.object({
     })
     .nullable()
     .optional(),
+  campusEvent: z
+    .object({
+      isCampusEventPoster: z
+        .boolean()
+        .describe(
+          "Đặt true nếu ảnh là POSTER SỰ KIỆN / HỘI THẢO / WORKSHOP / HOẠT ĐỘNG CLB / TÌNH NGUYỆN / CUỘC THI của trường hoặc khoa có thời gian tổ chức cụ thể."
+        ),
+      eventTitle: z.string().max(120).optional(),
+      dateStr: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullable()
+        .optional()
+        .describe("Ngày diễn ra sự kiện YYYY-MM-DD"),
+      startTime: z
+        .string()
+        .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+        .nullable()
+        .optional(),
+      endTime: z
+        .string()
+        .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+        .nullable()
+        .optional(),
+      location: z
+        .string()
+        .max(100)
+        .nullable()
+        .optional()
+        .describe("Địa điểm / Hội trường trên poster (VD: Hội trường A301)"),
+      drlPoints: z
+        .string()
+        .max(30)
+        .nullable()
+        .optional()
+        .describe("Điểm rèn luyện nếu ghi trên poster (VD: +5 ĐRL)"),
+      isAskingToSimulateOnly: z
+        .boolean()
+        .default(false)
+        .describe(
+          "Đặt true nếu sinh viên đang hỏi 'đi có kịp không / có nên đi không'; đặt false nếu sinh viên muốn lưu lịch tham gia luôn."
+        ),
+    })
+    .nullable()
+    .optional(),
 });
 
 export interface AutoScheduledPhotoPlan {
@@ -201,7 +248,11 @@ export function findOrCreateSubjectByName(rawName: string): {
     code: null,
     lecturer: null,
     room: null,
-    credits: null,
+    credits: 3,
+    semester: "HK1 2026-2027",
+    status: "active",
+    finalScore10: null,
+    categoryGroup: "major",
     color: pickSubjectColor(),
     notes: null,
     createdAt: new Date(),
@@ -282,6 +333,7 @@ export async function analyzeAndSaveSubjectImage(params: {
     scoreValue: params.explicitScoreValue?.trim() || null,
     tags: ["ảnh minh chứng"],
     actionableDeadline: null,
+    campusEvent: null,
   };
 
   let usedModelId: string | null = null;
@@ -321,7 +373,10 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
 2. Nếu là chụp bài đã lên bảng lấy điểm cộng -> \`category = "bonus_point"\`, \`actionableDeadline.shouldAutoSchedule = false\`.
 3. **QUAN TRỌNG (Tự động xếp lịch từ ảnh Đề bài / Zalo / Lịch thi):**
    - Nếu ảnh hoặc lời nhắn là **đề bài tập cần nộp**, **ảnh thông báo Zalo về bài tập/đồ án**, hoặc **thông báo lịch kiểm tra/thi sắp tới** (VD: "nộp thứ 5 tuần sau", "kiểm tra chương 4 ngày 03/12"): đặt \`actionableDeadline.shouldAutoSchedule = true\`, tính chính xác \`deadlineDate\` (YYYY-MM-DD từ hôm nay ${vnNow.dateStr}) và rã 1–4 đầu việc ngắn gọn trong \`estimatedTasks\`!
-   - Ngược lại với ảnh điểm cộng đã làm xong, bảng điểm đã chấm, hoặc ảnh công thức lý thuyết không có bài tập -> đặt \`actionableDeadline.shouldAutoSchedule = false\`.`,
+   - Ngược lại với ảnh điểm cộng đã làm xong, bảng điểm đã chấm, hoặc ảnh công thức lý thuyết không có bài tập -> đặt \`actionableDeadline.shouldAutoSchedule = false\`.
+4. **QUAN TRỌNG (Bóc ảnh Poster Sự kiện trường / Hội thảo / CLB / Điểm rèn luyện — Chặng 7A):**
+   - Nếu ảnh là **Poster hoặc Thông báo sự kiện ngoại khóa / Hội thảo / Workshop / CLB / Tình nguyện** có ngày giờ diễn ra: đặt \`campusEvent.isCampusEventPoster = true\`, trích \`eventTitle\`, \`dateStr\`, \`startTime\`, \`endTime\` (nếu poster chỉ ghi giờ bắt đầu thì ước lượng kết thúc +2 tiếng), \`location\`, \`drlPoints\` (VD: "+5 ĐRL"), và đặt \`matchedSubjectName = "Hoạt động & Điểm rèn luyện"\`, \`category = "resource"\`, \`actionableDeadline.shouldAutoSchedule = false\`.
+   - Nếu lời nhắn của sinh viên mang tính hỏi thử (*"có nên đi không"*, *"đi có kịp deadline không"*) -> đặt \`campusEvent.isAskingToSimulateOnly = true\`.`,
                   },
                   {
                     type: "image",
@@ -352,7 +407,10 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
   const finalCategory = params.explicitCategory || analysis.category;
   const finalTitle = params.explicitTitle?.trim() || analysis.title;
   const finalScore =
-    params.explicitScoreValue?.trim() || analysis.scoreValue || null;
+    params.explicitScoreValue?.trim() ||
+    analysis.campusEvent?.drlPoints?.trim() ||
+    analysis.scoreValue ||
+    null;
 
   const now = new Date(nowMs);
   const itemRow = {
@@ -515,11 +573,74 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
     }
   }
 
+  // ===========================================================================
+  // CHẶNG 7A: Bóc ảnh Poster Sự kiện trường -> Mô phỏng What-If Dry-Run (không ghi bừa nếu hỏi thử)
+  // ===========================================================================
+  let posterEventSimulation: WhatIfSimulationResult | null = null;
+  const ce = analysis.campusEvent;
+
+  if (
+    params.autoScheduleIfDetected &&
+    ce?.isCampusEventPoster &&
+    ce.dateStr &&
+    ce.startTime &&
+    ce.endTime
+  ) {
+    const pref = await getOrCreatePreferences();
+    const allFixed = db.select().from(fixedBlocks).all();
+    const allGoals = db.select().from(goals).all();
+    const allTasks = db.select().from(tasks).all();
+    const allSessions = db.select().from(studySessions).all();
+
+    const goalMap = new Map(allGoals.map((g) => [g.id, g]));
+    const taskMap = new Map(allTasks.map((t) => [t.id, t]));
+
+    const eventTitle = ce.eventTitle?.trim() || finalTitle;
+    const titleWithLoc = ce.location
+      ? `${eventTitle} (${ce.location})`
+      : eventTitle;
+
+    posterEventSimulation = simulateExternalEventImpact({
+      nowMs,
+      event: {
+        title: titleWithLoc,
+        dateStr: ce.dateStr,
+        startTime: ce.startTime,
+        endTime: ce.endTime,
+        location: ce.location ?? null,
+      },
+      preferences: toSchedulerPreferences(pref),
+      fixedBlocks: allFixed,
+      allSessions: allSessions.map((s) => ({
+        id: s.id,
+        taskId: s.taskId,
+        goalId: s.goalId,
+        taskTitle: taskMap.get(s.taskId)?.title,
+        startAt: s.startAt.getTime(),
+        endAt: s.endAt.getTime(),
+        status: s.status,
+      })),
+      tasks: allTasks.map((t) => {
+        const g = goalMap.get(t.goalId);
+        return {
+          id: t.id,
+          goalId: t.goalId,
+          title: t.title,
+          orderIndex: t.orderIndex,
+          priority: g?.priority ?? "medium",
+          difficulty: t.difficulty,
+          deadlineAt: g?.deadlineAt.getTime() ?? nowMs + 7 * DAY_MS,
+        };
+      }),
+    });
+  }
+
   return {
     subject: freshSubject,
     createdNewSubject: target.createdNew,
     usedModelId,
     autoScheduledPlan,
+    posterEventSimulation,
     item: {
       ...itemRow,
       tags: analysis.tags ?? [],

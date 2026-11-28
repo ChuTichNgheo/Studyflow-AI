@@ -53,8 +53,17 @@ export function formatMinutesHHMM(totalMinutes: number): string {
   return `${pad2(h)}:${pad2(m)}`;
 }
 
-export function toVNDateParts(ms: number): VNDateParts {
-  const shifted = new Date(ms + VN_OFFSET_MS);
+export function toVNDateParts(ms: number | Date | string): VNDateParts {
+  const numericMs =
+    typeof ms === "number"
+      ? ms
+      : ms instanceof Date
+      ? ms.getTime()
+      : Number.isFinite(Number(ms))
+      ? Number(ms)
+      : Date.parse(String(ms));
+  const safeMs = Number.isFinite(numericMs) ? numericMs : Date.now();
+  const shifted = new Date(safeMs + VN_OFFSET_MS);
   const year = shifted.getUTCFullYear();
   const month = shifted.getUTCMonth() + 1;
   const day = shifted.getUTCDate();
@@ -73,7 +82,7 @@ export function toVNDateParts(ms: number): VNDateParts {
   };
 }
 
-export function getVNDateString(ms: number): string {
+export function getVNDateString(ms: number | Date | string): string {
   return toVNDateParts(ms).dateStr;
 }
 

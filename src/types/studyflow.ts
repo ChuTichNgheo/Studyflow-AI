@@ -118,6 +118,10 @@ export interface SubjectDTO {
   lecturer: string | null;
   room: string | null;
   credits: number | null;
+  semester: string;
+  status: "active" | "completed" | "archived";
+  finalScore10: number | null;
+  categoryGroup: "general" | "foundation" | "major" | "elective";
   color: string;
   notes: string | null;
   createdAt: number;
@@ -127,6 +131,21 @@ export interface SubjectDTO {
     photos: number;
   };
   items: SubjectItemDTO[];
+}
+
+export interface GraduationMilestoneDTO {
+  id: string;
+  key: string;
+  title: string;
+  category: "community" | "certificate" | "mandatory_course" | "career";
+  status: "not_started" | "in_progress" | "completed";
+  currentValue: number;
+  targetValue: number;
+  unit: string;
+  targetYear: number;
+  deadlineDate: string | null;
+  notes: string | null;
+  updatedAt: number;
 }
 
 export interface OcrBlockDraft {

@@ -15,6 +15,7 @@ import {
   buildClassPrepContext,
   matchSubjectForClassTitle,
 } from "@/lib/push/class-prep";
+import { buildEventPrepContext } from "@/lib/push/event-prep";
 import { sendPushToAllSubscribers } from "@/lib/push/web-push";
 import { formatVNRange, getVNDateString } from "@/lib/scheduler/timezone";
 
@@ -25,6 +26,7 @@ const testPushSchema = z.object({
       "morning_brief",
       "evening_checkin",
       "class_prep",
+      "event_prep",
       "demo_test",
     ])
     .default("session_reminder"),
@@ -108,6 +110,54 @@ export async function POST(request: Request) {
         title: copy.title,
         body: copy.body,
         subjectId: prep.subjectId,
+        usedModelId: copy.usedModelId,
+        ...result,
+      });
+    }
+
+    // Kịch bản Demo 7B: Proactive Campus Event Prep (nhắc trước sự kiện trường 30p & check-in ĐRL)
+    if (scenario === "event_prep") {
+      const allSubjects = db.select().from(subjects).all();
+      const oneOffBlocks = db
+        .select()
+        .from(fixedBlocks)
+        .where(eq(fixedBlocks.isRecurring, false))
+        .all();
+
+      const sampleEvent = oneOffBlocks[0];
+      const ctx = buildEventPrepContext({
+        eventTitle:
+          sampleEvent?.title ?? "Hội thảo AI Ứng dụng Sinh viên LHU (+5 ĐRL)",
+        startTime: sampleEvent?.startTime ?? "14:00",
+        endTime: sampleEvent?.endTime ?? "16:30",
+        minutesUntilStart: 30,
+        subjects: allSubjects,
+      });
+
+      const copy = await draftAntiProcrastinationCopy({
+        scenario: "event_prep",
+        eventTitle: ctx.eventTitle,
+        eventStartTime: ctx.startTime,
+        minutesUntilEvent: 30,
+        isDrlEvent: true,
+      });
+
+      const targetUrl = ctx.drlSubjectId ? `/?subject=${ctx.drlSubjectId}` : "/";
+
+      const result = await sendPushToAllSubscribers({
+        type: "event_prep",
+        title: copy.title,
+        body: copy.body,
+        url: targetUrl,
+        tag: `studyflow-event-prep-${Date.now()}`,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        scenario,
+        title: copy.title,
+        body: copy.body,
+        subjectId: ctx.drlSubjectId,
         usedModelId: copy.usedModelId,
         ...result,
       });

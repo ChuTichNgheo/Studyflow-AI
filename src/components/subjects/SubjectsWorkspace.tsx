@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import {
+  Archive,
   ArrowLeft,
   Award,
   BookOpen,
@@ -11,6 +12,7 @@ import {
   FileText,
   FlaskConical,
   FolderOpen,
+  GraduationCap,
   Image as ImageIcon,
   Loader2,
   Maximize2,
@@ -24,6 +26,14 @@ import {
 } from "lucide-react";
 import { toVNDateParts } from "@/lib/scheduler/timezone";
 import type { CramSheetResult } from "@/lib/ai/cram-sheet";
+import { computeDrlSummary, isDrlSubjectName } from "@/lib/subjects/drl";
+import {
+  CATEGORY_GROUP_LABELS,
+  computeFourYearAcademicSummary,
+  DEFAULT_SEMESTERS_4_YEARS,
+  score10ToGrade4,
+  type SubjectCategoryGroup,
+} from "@/lib/subjects/gpa";
 import { computeSubjectGradeSummary } from "@/lib/subjects/grades";
 import { CramSheetModal } from "./CramSheetModal";
 import type {
@@ -109,6 +119,8 @@ export function SubjectsWorkspace({
 }: SubjectsWorkspaceProps) {
   const [globalSearch, setGlobalSearch] = useState("");
   const [innerSearch, setInnerSearch] = useState("");
+  const [selectedSemester, setSelectedSemester] = useState<string>("all");
+  const [archivingSemester, setArchivingSemester] = useState(false);
   const [categoryTab, setCategoryTab] = useState<"all" | SubjectItemCategory>("all");
   const [syncingTkb, setSyncingTkb] = useState(false);
 
@@ -118,8 +130,15 @@ export function SubjectsWorkspace({
   const [newLecturer, setNewLecturer] = useState("");
   const [newRoom, setNewRoom] = useState("");
   const [newCredits, setNewCredits] = useState("3");
+  const [newSemester, setNewSemester] = useState<string>(DEFAULT_SEMESTERS_4_YEARS[0]);
+  const [newCategoryGroup, setNewCategoryGroup] = useState<SubjectCategoryGroup>("major");
   const [newNotes, setNewNotes] = useState("");
   const [savingSubject, setSavingSubject] = useState(false);
+
+  // Chốt điểm tổng kết môn (Phase 8B)
+  const [editingFinalScore, setEditingFinalScore] = useState(false);
+  const [finalScoreInput, setFinalScoreInput] = useState("");
+  const [savingFinalScore, setSavingFinalScore] = useState(false);
 
   // Modal thêm ảnh / ghi chú trực tiếp vào môn đang mở
   const [addItemOpen, setAddItemOpen] = useState(false);
@@ -159,13 +178,65 @@ export function SubjectsWorkspace({
     }
   };
 
+  const fourYearSummary = useMemo(
+    () =>
+      computeFourYearAcademicSummary(
+        subjects.map((s) => ({
+          id: s.id,
+          name: s.name,
+          credits: s.credits,
+          semester: s.semester || DEFAULT_SEMESTERS_4_YEARS[0],
+          status: s.status || "active",
+          finalScore10: s.finalScore10 ?? null,
+          categoryGroup: s.categoryGroup || "major",
+        }))
+      ),
+    [subjects]
+  );
+
+  const availableSemesters = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of subjects) {
+      set.add(s.semester || DEFAULT_SEMESTERS_4_YEARS[0]);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [subjects]);
+
+  const visibleSubjects = useMemo(() => {
+    if (selectedSemester === "all") return subjects;
+    return subjects.filter(
+      (s) => (s.semester || DEFAULT_SEMESTERS_4_YEARS[0]) === selectedSemester
+    );
+  }, [subjects, selectedSemester]);
+
   const selectedSubject = useMemo(
     () => subjects.find((s) => s.id === selectedSubjectId) ?? null,
     [subjects, selectedSubjectId]
   );
 
+  const isSelectedDrl = useMemo(
+    () => (selectedSubject ? isDrlSubjectName(selectedSubject.name) : false),
+    [selectedSubject]
+  );
+
+  const selectedDrlSummary = useMemo(() => {
+    if (!selectedSubject || !isSelectedDrl) return null;
+    return computeDrlSummary(
+      selectedSubject.items.map((i) => ({
+        id: i.id,
+        title: i.title,
+        category: i.category,
+        scoreValue: i.scoreValue,
+        aiSummary: i.aiSummary,
+        note: i.note,
+        imagePath: i.imagePath,
+        capturedAt: i.capturedAt,
+      }))
+    );
+  }, [selectedSubject, isSelectedDrl]);
+
   const selectedGradeSummary = useMemo(() => {
-    if (!selectedSubject) return null;
+    if (!selectedSubject || isSelectedDrl) return null;
     return computeSubjectGradeSummary(
       selectedSubject.items.map((i) => ({
         id: i.id,
@@ -175,7 +246,7 @@ export function SubjectsWorkspace({
       })),
       { processWeight }
     );
-  }, [selectedSubject, processWeight]);
+  }, [selectedSubject, isSelectedDrl, processWeight]);
 
   // Kết quả tìm nhanh xuyên môn (chỉ hiện khi user gõ vào ô tìm kiếm ở màn hình danh sách môn)
   const globalMatches = useMemo(() => {
@@ -226,6 +297,61 @@ export function SubjectsWorkspace({
     }
   };
 
+  const handleArchiveSemester = async (semester: string) => {
+    setArchivingSemester(true);
+    try {
+      const res = await fetch("/api/subjects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "archive_semester", semester }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        await onRefreshSubjects();
+        onNotifyToast(json.message);
+      }
+    } finally {
+      setArchivingSemester(false);
+    }
+  };
+
+  const handleSaveFinalScore = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedSubject) return;
+    const trimmed = finalScoreInput.trim().replace(",", ".");
+    const parsed = trimmed === "" ? null : Number(trimmed);
+    if (parsed !== null && (!Number.isFinite(parsed) || parsed < 0 || parsed > 10)) {
+      onNotifyToast("Điểm tổng kết phải nằm trong khoảng 0 đến 10.");
+      return;
+    }
+
+    setSavingFinalScore(true);
+    try {
+      const res = await fetch(`/api/subjects/${selectedSubject.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          finalScore10: parsed,
+          status: parsed !== null ? "completed" : "active",
+        }),
+      });
+      if (res.ok) {
+        await onRefreshSubjects();
+        setEditingFinalScore(false);
+        if (parsed !== null) {
+          const conv = score10ToGrade4(parsed);
+          onNotifyToast(
+            `Đã chốt điểm ${selectedSubject.name}: ${parsed}/10 (${conv.letter} · ${conv.gpa4.toFixed(1)}/4.0)!`
+          );
+        } else {
+          onNotifyToast(`Đã mở lại trạng thái Đang học cho ${selectedSubject.name}.`);
+        }
+      }
+    } finally {
+      setSavingFinalScore(false);
+    }
+  };
+
   const handleCreateSubject = async (e: FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
@@ -239,7 +365,9 @@ export function SubjectsWorkspace({
           name: newName.trim(),
           lecturer: newLecturer.trim() || null,
           room: newRoom.trim() || null,
-          credits: newCredits ? Number(newCredits) : null,
+          credits: newCredits ? Number(newCredits) : 3,
+          semester: newSemester,
+          categoryGroup: newCategoryGroup,
           notes: newNotes.trim() || null,
         }),
       });
@@ -501,7 +629,114 @@ export function SubjectsWorkspace({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          {/* Compact 4-Year GPA & Graduation Credits Bar (Phase 8B) */}
+          <div className="rounded-2xl border border-blue-200/80 bg-white px-4 py-3 shadow-2xs dark:border-blue-900/60 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 font-extrabold text-blue-700 dark:text-blue-300">
+                  <GraduationCap className="h-4 w-4" />
+                  {fourYearSummary.cumulativeGpa4 !== null
+                    ? `GPA tích lũy: ${fourYearSummary.cumulativeGpa4.toFixed(2)}/4.0`
+                    : "GPA tích lũy: Chưa chốt điểm"}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    fourYearSummary.standing === "Cảnh báo học vụ"
+                      ? "bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                      : fourYearSummary.standing === "Giỏi" ||
+                        fourYearSummary.standing === "Xuất sắc"
+                      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                      : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  {fourYearSummary.standing}
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Tín chỉ tốt nghiệp:{" "}
+                  <strong className="font-mono text-slate-800 dark:text-slate-100">
+                    {fourYearSummary.earnedCredits}/{fourYearSummary.targetGraduationCredits} TC
+                  </strong>
+                  {fourYearSummary.inProgressCredits > 0 && (
+                    <span className="ml-1 text-blue-600 dark:text-blue-400">
+                      (+{fourYearSummary.inProgressCredits} TC đang học)
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              {fourYearSummary.alerts[0] ? (
+                <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                  {fourYearSummary.alerts[0]}
+                </span>
+              ) : (
+                <span className="text-[11px] text-slate-400">
+                  Mở 1 môn học → bấm “Chốt điểm tổng kết” khi kết thúc kỳ để tự tính GPA 4 năm
+                </span>
+              )}
+            </div>
+
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-blue-600 to-emerald-500 transition-all duration-300"
+                style={{ width: `${fourYearSummary.progressPercent}%` }}
+              />
+            </div>
+
+            {/* Semester Filter Pills + 1-click Kết thúc kỳ */}
+            {availableSemesters.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSemester("all")}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                      selectedSemester === "all"
+                        ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
+                        : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    Tất cả kỳ ({subjects.length})
+                  </button>
+                  {availableSemesters.map((sem) => {
+                    const count = subjects.filter(
+                      (s) => (s.semester || DEFAULT_SEMESTERS_4_YEARS[0]) === sem
+                    ).length;
+                    const active = selectedSemester === sem;
+                    return (
+                      <button
+                        key={sem}
+                        type="button"
+                        onClick={() => setSelectedSemester(sem)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                          active
+                            ? "bg-blue-600 text-white"
+                            : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                        }`}
+                      >
+                        {sem} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {selectedSemester !== "all" &&
+                  visibleSubjects.some((s) => s.status === "active") && (
+                    <button
+                      type="button"
+                      disabled={archivingSemester}
+                      onClick={() => void handleArchiveSemester(selectedSemester)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      title="Đóng gói học kỳ đã học xong (giữ nguyên toàn bộ điểm & ảnh minh chứng)"
+                    >
+                      <Archive className="h-3 w-3" />
+                      Kết thúc {selectedSemester}
+                    </button>
+                  )}
+              </div>
+            )}
+          </div>
+
           {globalSearch.trim() ? (
             <div className="space-y-3">
               <p className="text-xs font-semibold text-slate-500">
@@ -529,7 +764,7 @@ export function SubjectsWorkspace({
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {subjects.map((subj) => {
+              {visibleSubjects.map((subj) => {
                 const homeworkCount = subj.items.filter(
                   (i) => i.category === "homework"
                 ).length;
@@ -537,6 +772,10 @@ export function SubjectsWorkspace({
                   (i) => i.category === "board_note"
                 ).length;
                 const latestPhoto = subj.items.find((i) => i.imagePath)?.imagePath;
+                const finalGradeConv =
+                  typeof subj.finalScore10 === "number"
+                    ? score10ToGrade4(subj.finalScore10)
+                    : null;
 
                 return (
                   <button
@@ -545,6 +784,7 @@ export function SubjectsWorkspace({
                     onClick={() => {
                       setCategoryTab("all");
                       setInnerSearch("");
+                      setEditingFinalScore(false);
                       onSelectSubjectId(subj.id);
                     }}
                     className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/90 bg-white text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
@@ -556,6 +796,26 @@ export function SubjectsWorkspace({
                     <div className="flex flex-1 flex-col p-4">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
+                          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              {subj.semester || DEFAULT_SEMESTERS_4_YEARS[0]}
+                            </span>
+                            {finalGradeConv ? (
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                  finalGradeConv.passed
+                                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                                    : "bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                                }`}
+                              >
+                                {subj.finalScore10}/10 · {finalGradeConv.letter}
+                              </span>
+                            ) : subj.status === "completed" ? (
+                              <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                                Đã xong kỳ
+                              </span>
+                            ) : null}
+                          </div>
                           <h3 className="truncate text-base font-extrabold text-slate-900 group-hover:text-violet-700 dark:text-slate-100 dark:group-hover:text-violet-400">
                             {subj.name}
                           </h3>
@@ -563,7 +823,7 @@ export function SubjectsWorkspace({
                             {[
                               subj.lecturer,
                               subj.room && `Phòng ${subj.room}`,
-                              subj.credits && `${subj.credits} TC`,
+                              `${subj.credits ?? 3} TC`,
                             ]
                               .filter(Boolean)
                               .join(" · ") || "Kho lưu trữ môn học"}
@@ -665,6 +925,40 @@ export function SubjectsWorkspace({
                         className="w-16 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
                       />
                     </div>
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Học kỳ (Lộ trình 4 năm)</span>
+                    <select
+                      value={newSemester}
+                      onChange={(e) => setNewSemester(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    >
+                      {DEFAULT_SEMESTERS_4_YEARS.map((sem) => (
+                        <option key={sem} value={sem}>
+                          {sem}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Nhóm tín chỉ</span>
+                    <select
+                      value={newCategoryGroup}
+                      onChange={(e) =>
+                        setNewCategoryGroup(e.target.value as SubjectCategoryGroup)
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    >
+                      {(Object.keys(CATEGORY_GROUP_LABELS) as SubjectCategoryGroup[]).map(
+                        (k) => (
+                          <option key={k} value={k}>
+                            {CATEGORY_GROUP_LABELS[k]}
+                          </option>
+                        )
+                      )}
+                    </select>
                   </label>
                 </div>
                 <label className="block space-y-1">
@@ -836,6 +1130,47 @@ export function SubjectsWorkspace({
 
       {/* Subject Items Content */}
       <div className="flex-1 overflow-y-auto p-5">
+        {/* Compact ĐRL Tracker Strip (Chặng 7B — chỉ hiện khi vào kho Hoạt động & ĐRL) */}
+        {selectedDrlSummary && (
+          <div className="mb-4 space-y-2 rounded-2xl border border-violet-200/90 bg-white px-4 py-3 text-xs shadow-2xs dark:border-violet-900/70 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 font-extrabold text-violet-700 dark:text-violet-300">
+                  <Award className="h-4 w-4" />
+                  Điểm Rèn Luyện: {selectedDrlSummary.totalScore}/100
+                </span>
+                <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-800 dark:bg-violet-950/70 dark:text-violet-200">
+                  Xếp loại {selectedDrlSummary.rank}
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  (Nền {selectedDrlSummary.baseScore} + {selectedDrlSummary.earnedPoints}đ từ{" "}
+                  {selectedDrlSummary.activitiesCount} hoạt động)
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  {selectedDrlSummary.pointsToExcellent === 0
+                    ? "🏆 Đã đạt Xuất sắc (≥90)"
+                    : `Cần thêm ${selectedDrlSummary.pointsToExcellent}đ → Xuất sắc`}
+                </span>
+                {selectedDrlSummary.missingProofCount > 0 && (
+                  <span className="rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                    ⚠️ {selectedDrlSummary.missingProofCount} hoạt động thiếu ảnh check-in
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-violet-600 via-indigo-500 to-emerald-500 transition-all"
+                style={{ width: `${selectedDrlSummary.totalScore}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Compact Grade & Anti-Fail Strip (Chặng 5B — 1 dòng siêu gọn) */}
         {selectedGradeSummary && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-2.5 text-xs shadow-2xs dark:border-slate-800 dark:bg-slate-900">
@@ -870,6 +1205,55 @@ export function SubjectsWorkspace({
             </div>
 
             <div className="flex items-center gap-1.5">
+              {editingFinalScore ? (
+                <form
+                  onSubmit={handleSaveFinalScore}
+                  className="inline-flex items-center gap-1"
+                >
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="10"
+                    value={finalScoreInput}
+                    onChange={(e) => setFinalScoreInput(e.target.value)}
+                    placeholder="VD: 8.5"
+                    className="w-16 rounded-lg border border-emerald-300 bg-white px-2 py-1 font-mono text-[11px] focus:outline-none dark:border-emerald-700 dark:bg-slate-950"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingFinalScore}
+                    className="rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                  >
+                    Lưu
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingFinalScore(false)}
+                    className="rounded-lg px-1.5 py-1 text-[11px] text-slate-400 hover:bg-slate-100"
+                  >
+                    Hủy
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFinalScoreInput(
+                      typeof selectedSubject.finalScore10 === "number"
+                        ? String(selectedSubject.finalScore10)
+                        : ""
+                    );
+                    setEditingFinalScore(true);
+                  }}
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-mono text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  title="Chốt điểm tổng kết cuối môn để tự cộng vào GPA tích lũy 4 năm"
+                >
+                  {typeof selectedSubject.finalScore10 === "number"
+                    ? `Tổng kết: ${selectedSubject.finalScore10} (${score10ToGrade4(selectedSubject.finalScore10).letter})`
+                    : "Chốt điểm tổng kết"}
+                </button>
+              )}
               <select
                 value={String(processWeight)}
                 onChange={(e) => setProcessWeight(Number(e.target.value))}

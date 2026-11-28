@@ -150,6 +150,7 @@ export async function POST(request: Request) {
 
       const toolResultsList: ToolExecutionSummary[] = [vaultToolSummary];
       const autoPlan = saved.autoScheduledPlan;
+      const posterSim = saved.posterEventSimulation;
 
       if (autoPlan) {
         toolResultsList.push({
@@ -162,8 +163,21 @@ export async function POST(request: Request) {
         });
       }
 
+      if (posterSim) {
+        toolResultsList.push({
+          toolName: "simulateEventImpact",
+          ok: true,
+          mutatedSchedule: false,
+          title: `Bóc Poster & Mô phỏng What-If: ${posterSim.event.title}`,
+          summary: posterSim.verdictHeadline,
+          data: posterSim as unknown as Record<string, unknown>,
+        });
+      }
+
       const scheduleSentence = autoPlan
         ? `\n\n📅 **Phát hiện có hạn nộp/kiểm tra (${autoPlan.deadline})!** Mình đã tự chạy Deterministic Scheduler xếp luôn **${autoPlan.sessionsCreated} phiên làm bài** lên lịch (0% trùng TKB & giờ ngủ) — bạn không cần phải thao tác thêm gì nữa!`
+        : posterSim
+        ? `\n\n🎪 **Đã bóc Poster sự kiện (${posterSim.event.dateStr} · ${posterSim.event.startTime}–${posterSim.event.endTime})!** ${posterSim.verdictHeadline} Bấm ngay nút **Chốt tham gia & tự dời lịch** bên dưới nếu bạn muốn khóa lịch sự kiện này!`
         : `\n\nKhi nào thầy/cô cần đối chiếu, bạn chỉ cần nói *"Lấy ảnh môn ${saved.subject.name}"* hoặc mở tab **Môn học** là phóng to ảnh gốc trong 2 giây!`;
 
       const assistantText = `Mình đã lưu ảnh gốc vào **Kho môn ${saved.subject.name}**${

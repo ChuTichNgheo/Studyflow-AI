@@ -1,19 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BellRing,
   BookOpen,
   CalendarDays,
   Flame,
+  GraduationCap,
   ImagePlus,
   MessageSquareText,
   Settings,
   ShieldCheck,
   Sparkles,
+  Trophy,
   X,
 } from "lucide-react";
+import { ActivitiesWorkspace } from "@/components/activities/ActivitiesWorkspace";
 import { CalendarWorkspace } from "@/components/calendar/CalendarWorkspace";
+import { RoadmapWorkspace } from "@/components/roadmap/RoadmapWorkspace";
 import { MissedSessionsBanner } from "@/components/calendar/MissedSessionsBanner";
 import { OverloadBanner } from "@/components/calendar/OverloadBanner";
 import { SessionDetailModal } from "@/components/calendar/SessionDetailModal";
@@ -35,8 +39,10 @@ import {
   type LightboxPhotoPayload,
 } from "@/components/subjects/SubjectsWorkspace";
 import { toVNDateParts } from "@/lib/scheduler/timezone";
+import { isDrlSubjectName } from "@/lib/subjects/drl";
 import type {
   ChatMessageDTO,
+  GraduationMilestoneDTO,
   ScheduleSnapshotDTO,
   SessionDTO,
   SubjectDTO,
@@ -46,19 +52,27 @@ interface StudyFlowWorkspaceProps {
   initialSchedule: ScheduleSnapshotDTO;
   initialMessages: ChatMessageDTO[];
   initialSubjects: SubjectDTO[];
+  initialMilestones: GraduationMilestoneDTO[];
 }
 
 export function StudyFlowWorkspace({
   initialSchedule,
   initialMessages,
   initialSubjects,
+  initialMilestones,
 }: StudyFlowWorkspaceProps) {
   const [schedule, setSchedule] = useState<ScheduleSnapshotDTO>(initialSchedule);
   const [messages, setMessages] = useState<ChatMessageDTO[]>(initialMessages);
   const [subjects, setSubjects] = useState<SubjectDTO[]>(initialSubjects);
+  const [milestones, setMilestones] =
+    useState<GraduationMilestoneDTO[]>(initialMilestones);
 
-  const [rightView, setRightView] = useState<"calendar" | "subjects">("calendar");
-  const [mobileTab, setMobileTab] = useState<"chat" | "calendar" | "subjects">("chat");
+  const [rightView, setRightView] = useState<
+    "calendar" | "subjects" | "activities" | "roadmap"
+  >("calendar");
+  const [mobileTab, setMobileTab] = useState<
+    "chat" | "calendar" | "subjects" | "activities" | "roadmap"
+  >("chat");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<LightboxPhotoPayload | null>(null);
 
@@ -109,9 +123,15 @@ export function StudyFlowWorkspace({
       }
       window.history.replaceState({}, "", "/");
     } else if (subjectParamId) {
-      setSelectedSubjectId(subjectParamId);
-      setRightView("subjects");
-      setMobileTab("subjects");
+      const targetSubj = initialSubjects.find((s) => s.id === subjectParamId);
+      if (targetSubj && isDrlSubjectName(targetSubj.name)) {
+        setRightView("activities");
+        setMobileTab("activities");
+      } else {
+        setSelectedSubjectId(subjectParamId);
+        setRightView("subjects");
+        setMobileTab("subjects");
+      }
       window.history.replaceState({}, "", "/");
     }
 
@@ -151,11 +171,40 @@ export function StudyFlowWorkspace({
     }
   }, []);
 
-  const handleOpenSubjectFromChat = useCallback((subjectId: string) => {
-    setSelectedSubjectId(subjectId);
-    setRightView("subjects");
-    setMobileTab("subjects");
+  const refreshMilestones = useCallback(async () => {
+    const res = await fetch("/api/graduation", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        milestones: GraduationMilestoneDTO[];
+      };
+      setMilestones(data.milestones);
+    }
   }, []);
+
+  const drlSubject = useMemo(
+    () => subjects.find((s) => isDrlSubjectName(s.name)) ?? null,
+    [subjects]
+  );
+
+  const academicSubjects = useMemo(
+    () => subjects.filter((s) => !isDrlSubjectName(s.name)),
+    [subjects]
+  );
+
+  const handleOpenSubjectFromChat = useCallback(
+    (subjectId: string) => {
+      const target = subjects.find((s) => s.id === subjectId);
+      if (target && isDrlSubjectName(target.name)) {
+        setRightView("activities");
+        setMobileTab("activities");
+        return;
+      }
+      setSelectedSubjectId(subjectId);
+      setRightView("subjects");
+      setMobileTab("subjects");
+    },
+    [subjects]
+  );
 
   const handleInstallPwa = useCallback(async () => {
     if (!installPromptEvent) return;
@@ -228,6 +277,39 @@ export function StudyFlowWorkspace({
     setExternalPrompt({ id: Date.now(), text: prompt });
   }, []);
 
+  const handleCommitWhatIfEvent = useCallback(
+    async (event: {
+      title: string;
+      dateStr: string;
+      startTime: string;
+      endTime: string;
+      location?: string | null;
+    }) => {
+      const res = await fetch("/api/schedule/reschedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preset: "custom_busy",
+          reason: `Tham gia sự kiện: ${event.title}`,
+          customBusy: {
+            title: event.title,
+            dateStr: event.dateStr,
+            startTime: event.startTime,
+            endTime: event.endTime,
+          },
+          logToChat: true,
+        }),
+      });
+      if (res.ok) {
+        await Promise.all([refreshSchedule(), refreshMessages()]);
+        showToast(
+          `Đã chốt lịch "${event.title}" (${event.dateStr}) & tự dời các phiên trùng!`
+        );
+      }
+    },
+    [refreshMessages, refreshSchedule, showToast]
+  );
+
   const atRiskGoals = schedule.goals.filter((g) => g.status === "at_risk");
 
   return (
@@ -276,11 +358,38 @@ export function StudyFlowWorkspace({
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
-            Môn học ({subjects.length})
+            Môn học ({academicSubjects.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setRightView("activities")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold transition ${
+              rightView === "activities"
+                ? "bg-white text-amber-600 shadow-2xs dark:bg-slate-900 dark:text-amber-400"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            Hoạt động
+            {(drlSubject?.items.length ?? 0) > 0 && (
+              <span className="ml-0.5">({drlSubject!.items.length})</span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setRightView("roadmap")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold transition ${
+              rightView === "roadmap"
+                ? "bg-white text-emerald-600 shadow-2xs dark:bg-slate-900 dark:text-emerald-400"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <GraduationCap className="h-3.5 w-3.5" />
+            Lộ trình
           </button>
         </div>
 
-        {/* Mobile 3-Tab Switcher */}
+        {/* Mobile 5-Tab Switcher */}
         <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs lg:hidden dark:border-slate-700 dark:bg-slate-800">
           <button
             type="button"
@@ -320,6 +429,30 @@ export function StudyFlowWorkspace({
           >
             <BookOpen className="h-3.5 w-3.5" />
             Môn
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("activities")}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold ${
+              mobileTab === "activities"
+                ? "bg-white text-amber-600 shadow-2xs dark:bg-slate-900 dark:text-amber-400"
+                : "text-slate-500"
+            }`}
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            ĐRL
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("roadmap")}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold ${
+              mobileTab === "roadmap"
+                ? "bg-white text-emerald-600 shadow-2xs dark:bg-slate-900 dark:text-emerald-400"
+                : "text-slate-500"
+            }`}
+          >
+            <GraduationCap className="h-3.5 w-3.5" />
+            4N
           </button>
         </div>
 
@@ -391,6 +524,7 @@ export function StudyFlowWorkspace({
             }}
             onOpenSubject={handleOpenSubjectFromChat}
             onOpenLightbox={setLightboxPhoto}
+            onCommitWhatIfEvent={handleCommitWhatIfEvent}
             externalPrompt={externalPrompt}
           />
         </section>
@@ -400,11 +534,46 @@ export function StudyFlowWorkspace({
             mobileTab !== "chat" ? "flex" : "hidden lg:flex"
           }`}
         >
-          {mobileTab === "subjects" ||
-          (mobileTab !== "calendar" && rightView === "subjects") ? (
+          {mobileTab === "roadmap" ||
+          (mobileTab !== "calendar" &&
+            mobileTab !== "subjects" &&
+            mobileTab !== "activities" &&
+            rightView === "roadmap") ? (
+            <div className="min-h-0 flex-1">
+              <RoadmapWorkspace
+                subjects={subjects}
+                milestones={milestones}
+                onRefreshMilestones={refreshMilestones}
+                onAskAiPrompt={handleAskAiPrompt}
+                onNotifyToast={showToast}
+              />
+            </div>
+          ) : mobileTab === "activities" ||
+            (mobileTab !== "calendar" &&
+              mobileTab !== "subjects" &&
+              rightView === "activities") ? (
+            <div className="min-h-0 flex-1">
+              <ActivitiesWorkspace
+                drlSubject={drlSubject}
+                fixedBlocks={schedule.fixedBlocks}
+                pvcdMilestone={
+                  milestones.find((m) => m.key === "community_service") ?? null
+                }
+                onOpenRoadmap={() => {
+                  setRightView("roadmap");
+                  setMobileTab("roadmap");
+                }}
+                onRefreshSubjects={refreshSubjects}
+                onAskAiPrompt={handleAskAiPrompt}
+                onOpenLightbox={setLightboxPhoto}
+                onNotifyToast={showToast}
+              />
+            </div>
+          ) : mobileTab === "subjects" ||
+            (mobileTab !== "calendar" && rightView === "subjects") ? (
             <div className="min-h-0 flex-1">
               <SubjectsWorkspace
-                subjects={subjects}
+                subjects={academicSubjects}
                 selectedSubjectId={selectedSubjectId}
                 onSelectSubjectId={setSelectedSubjectId}
                 onRefreshSubjects={refreshSubjects}
@@ -526,6 +695,7 @@ export function StudyFlowWorkspace({
             refreshSchedule(),
             refreshMessages(),
             refreshSubjects(),
+            refreshMilestones(),
           ]);
           setLatestShortfall(0);
           setLatestAdvice(null);

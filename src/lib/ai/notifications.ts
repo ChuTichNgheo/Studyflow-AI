@@ -6,6 +6,7 @@ export type NotificationScenario =
   | "morning_brief"
   | "evening_checkin"
   | "class_prep"
+  | "event_prep"
   | "demo_test";
 
 interface NotificationCopyInput {
@@ -25,6 +26,11 @@ interface NotificationCopyInput {
   homeworkTitles?: string[];
   bonusCount?: number;
   bonusPhotoCount?: number;
+  // Dành cho kịch bản Proactive Campus Event Prep (7B)
+  eventTitle?: string;
+  eventStartTime?: string;
+  minutesUntilEvent?: number;
+  isDrlEvent?: boolean;
 }
 
 export async function draftAntiProcrastinationCopy(
@@ -74,6 +80,13 @@ export async function draftAntiProcrastinationCopy(
       reminders.length > 0
         ? `${mins} phút nữa vào lớp ${cls}${roomPart} lúc ${input.classStartTime ?? "sắp tới"} — ${reminders.join(" và ")}!`
         : `${mins} phút nữa vào lớp ${cls}${roomPart} lúc ${input.classStartTime ?? "sắp tới"} — kiểm tra sách vở, sạc máy và lên lớp đúng giờ nhé!`;
+  } else if (input.scenario === "event_prep") {
+    const mins = input.minutesUntilEvent ?? 30;
+    const ev = input.eventTitle ?? "Sự kiện trường LHU";
+    fallbackTitle = `🎫 ${mins}p nữa bắt đầu: ${ev}`;
+    fallbackBody = input.isDrlEvent
+      ? `${mins} phút nữa diễn ra "${ev}" lúc ${input.eventStartTime ?? "sắp tới"} — nhớ mang thẻ SV quét QR điểm danh và chụp 1 ảnh check-in gửi vào StudyFlow AI để lưu minh chứng ĐRL nhé!`
+      : `${mins} phút nữa bắt đầu "${ev}" lúc ${input.eventStartTime ?? "sắp tới"} — chuẩn bị di chuyển đúng giờ để không trễ lịch nhé!`;
   } else {
     fallbackTitle = "🚀 Demo StudyFlow AI Push — Hoạt động 100%!";
     fallbackBody =
@@ -98,6 +111,11 @@ export async function draftAntiProcrastinationCopy(
           ? `có bài tập "${input.homeworkTitles.join(", ")}"`
           : "chưa có bài tập mới"
       }; đang lưu ${input.bonusCount ?? 0} minh chứng điểm cộng (${input.bonusPhotoCount ?? 0} ảnh chụp bảng). Hãy nhắc đúng các dữ liệu thật đó (KHÔNG bịa thêm). Chỉ trả về đúng nội dung câu nhắc, không ngoặc kép.`,
+      event_prep: `Viết 1 câu thông báo Push nhắc chuẩn bị trước sự kiện trường (tối đa 32 từ, tiếng Việt năng động cho sinh viên LHU): còn ${input.minutesUntilEvent ?? 30} phút nữa diễn ra "${input.eventTitle ?? "Hội thảo sinh viên"}" lúc ${input.eventStartTime ?? "sắp tới"}. ${
+        input.isDrlEvent
+          ? "Nhắc mang thẻ SV quét QR điểm danh và chụp 1 ảnh check-in gửi vào StudyFlow AI để lưu minh chứng Điểm Rèn Luyện (ĐRL)."
+          : "Nhắc chuẩn bị di chuyển đúng giờ."
+      } Chỉ trả về đúng nội dung câu nhắc, không ngoặc kép.`,
       demo_test: `Viết 1 câu thông báo Push chống trì hoãn thật ấn tượng, hài hước nhẹ nhàng (tối đa 25 từ, tiếng Việt) cho sinh viên chuẩn bị học phiên "${input.taskTitle ?? "Thuyết trình đồ án Nhập môn ngành"}". Chỉ trả về đúng nội dung, không ngoặc kép.`,
     };
 
