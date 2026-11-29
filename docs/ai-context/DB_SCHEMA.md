@@ -5,7 +5,7 @@
 ## 1. Driver & Lưu trữ
 - **File cục bộ:** `data/studyflow.db` (1 file duy nhất, zero-config, nằm trong `.gitignore`).
 - **ORM:** Drizzle ORM (`drizzle-orm/sqlite-core`).
-- **Driver:** Ưu tiên `better-sqlite3`; nếu máy Windows thiếu C++ Build Tools khi cài native addon thì dùng `@libsql/client` (`url: "file:./data/studyflow.db"`) giữ nguyên 100% schema SQLite.
+- **Driver:** `better-sqlite3` (WAL mode + `foreign_keys = ON`) kèm auto-migration an toàn (`ensurePhase8BSubjectColumns`, `ensurePhase8CGraduationTable`) trong `src/db/index.ts`.
 
 ## 2. Danh sách 11 bảng cốt lõi
 
