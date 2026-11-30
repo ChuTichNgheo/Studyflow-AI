@@ -114,7 +114,7 @@ function markdownToSimplePrintHtml(
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
-  <title>CV & Portfolio Verified Proof — StudyFlow AI</title>
+  <title>CV & Portfolio Verified Proof — WorkAgent</title>
   <style>
     @page { size: A4; margin: 12mm; }
     body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; max-width: 780px; margin: 24px auto; padding: 0 20px; line-height: 1.55; font-size: 13px; }
@@ -240,7 +240,7 @@ export function PortfolioModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "CV_Portfolio_4Nam_StudyFlow.md";
+    a.download = "CV_Portfolio_WorkAgent.md";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -273,7 +273,7 @@ export function PortfolioModal({
                 AI Portfolio & Xuất CV Thực tập 4 năm
               </h3>
               <p className="text-[11px] text-slate-500">
-                Tổng hợp 100% từ GPA, Tín chỉ, Đồ án, ĐRL, Điểm PVCĐ & Chứng chỉ thật (không bịa số liệu)
+                Tổng hợp tự động từ GPA, Tín chỉ, Đồ án, ĐRL, Điểm PVCĐ và Chứng chỉ xác thực thực tế
               </p>
             </div>
           </div>
@@ -400,7 +400,7 @@ export function PortfolioModal({
                 Sẵn sàng tổng hợp Hồ sơ năng lực 4 năm của bạn
               </p>
               <p className="mt-1 max-w-md text-xs text-slate-500">
-                Bấm nút <strong>“Tạo CV”</strong> phía trên — StudyFlow AI sẽ gom toàn bộ GPA, tín chỉ, môn tiêu biểu, đồ án, chứng chỉ, ĐRL và Điểm Phục vụ Cộng đồng thành bản CV hoàn chỉnh để xuất PDF hoặc Markdown.
+                Bấm nút <strong>“Tạo CV”</strong> phía trên — WorkAgent sẽ tổng hợp toàn bộ GPA, tín chỉ, môn tiêu biểu, đồ án, chứng chỉ, ĐRL và Điểm Phục vụ Cộng đồng thành bản CV hoàn chỉnh để xuất PDF hoặc Markdown.
               </p>
             </div>
           ) : (

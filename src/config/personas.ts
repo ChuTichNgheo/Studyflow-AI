@@ -334,10 +334,10 @@ export const PERSONA_REGISTRY: Record<PersonaId, PersonaDefinition> = {
       },
     },
     header: {
-      rescheduleLabel: "Vỡ kế hoạch",
-      rescheduleTitle: "Vỡ kế hoạch - Xếp lại hộ tôi (Auto-Reschedule 1 chạm)",
+      rescheduleLabel: "Điều phối lại",
+      rescheduleTitle: "Điều phối lại lịch trình tự động vào các khung giờ trống (0% trùng)",
       timetableLabel: "Ảnh TKB",
-      timetableTitle: "Quét ảnh Thời khóa biểu bằng Gemini Vision",
+      timetableTitle: "Quét ảnh Thời khóa biểu bằng AI Vision",
       zeroConflictLabel: "0% trùng",
     },
     chat: {
@@ -461,8 +461,8 @@ export const PERSONA_REGISTRY: Record<PersonaId, PersonaDefinition> = {
       },
     },
     header: {
-      rescheduleLabel: "Dời lịch gấp",
-      rescheduleTitle: "Đổi lịch đột xuất - Tự động sắp xếp lại khung giờ trống",
+      rescheduleLabel: "Điều phối lại",
+      rescheduleTitle: "Sắp xếp lại lịch giảng và công việc vào các khung giờ trống",
       timetableLabel: "Ảnh Lịch giảng",
       timetableTitle: "Quét ảnh Lịch giảng dạy bằng Gemini Vision",
       zeroConflictLabel: "0% trùng",
@@ -587,8 +587,8 @@ export const PERSONA_REGISTRY: Record<PersonaId, PersonaDefinition> = {
       },
     },
     header: {
-      rescheduleLabel: "Vỡ lịch",
-      rescheduleTitle: "Phát sinh việc gấp - Tự động xếp lại các khối Deep Work",
+      rescheduleLabel: "Điều phối lại",
+      rescheduleTitle: "Tự động phân bổ lại các khối Deep Work khi phát sinh lịch đột xuất",
       timetableLabel: "Ảnh Lịch cố định",
       timetableTitle: "Quét ảnh lịch làm việc cố định bằng Gemini Vision",
       zeroConflictLabel: "0% trùng họp",
@@ -714,8 +714,8 @@ export const PERSONA_REGISTRY: Record<PersonaId, PersonaDefinition> = {
       },
     },
     header: {
-      rescheduleLabel: "Đổi nhịp Sprint",
-      rescheduleTitle: "Phát sinh sự cố/họp gấp - Tự động phân bổ lại lịch thực thi",
+      rescheduleLabel: "Điều phối Sprint",
+      rescheduleTitle: "Phân bổ lại lịch thực thi Sprint tự động vào khung trống (0% trùng)",
       timetableLabel: "Ảnh Lịch họp",
       timetableTitle: "Quét ảnh lịch họp định kỳ của nhóm bằng Gemini Vision",
       zeroConflictLabel: "0% trùng họp",

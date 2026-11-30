@@ -226,8 +226,8 @@ export function DemoToolkitModal({
       await loadPushStatus();
       onNotifyToast(
         json.sentDevices > 0
-          ? `Đã bắn Web Push thật tới ${json.sentDevices} thiết bị!`
-          : "Đã tạo thông báo Demo (hãy bấm 'Bật Web Push' để nổ thông báo hệ thống)!"
+          ? `Đã gửi thông báo đẩy tới ${json.sentDevices} thiết bị.`
+          : "Đã tạo bản xem trước thông báo (bật Web Push để nhận trực tiếp trên thiết bị)."
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lỗi gửi thử thông báo.");
@@ -257,17 +257,17 @@ export function DemoToolkitModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-400">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]">
               <BellRing className="h-5 w-5" />
             </div>
             <div>
               <h2 className="text-base font-bold">
-                Thông báo PWA, Xuất `.ics` & Demo Hội đồng
+                Thông báo, Ứng dụng PWA &amp; Đồng bộ lịch
               </h2>
-              <p className="text-xs text-slate-500">
-                Web Push chạy ngầm (`node-cron`), cài đặt ứng dụng PWA và công cụ trình diễn tức thì.
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Thiết lập thông báo đẩy Web Push, cài đặt ứng dụng lên thiết bị và xuất lịch tiêu chuẩn .ics.
               </p>
             </div>
           </div>
@@ -330,7 +330,7 @@ export function DemoToolkitModal({
 
             <div className="space-y-2 border-t border-slate-200/80 pt-3 dark:border-slate-700/70">
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Trình diễn trực tiếp trước Hội đồng (CLO 1):
+                Kiểm tra nhanh mẫu thông báo tự động:
               </p>
               <div className="flex flex-wrap gap-2">
                 <select
@@ -349,22 +349,22 @@ export function DemoToolkitModal({
                   className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-900"
                 >
                   <option value="class_prep">
-                    🎒 Nhắc trước giờ lên lớp 30p (Bài tập & ảnh điểm cộng môn)
+                    Nhắc trước giờ học 30 phút (Bài tập &amp; tài liệu)
                   </option>
                   <option value="event_prep">
-                    🎫 Nhắc trước sự kiện trường 30p (Thẻ SV & chụp ảnh check-in ĐRL)
+                    Nhắc trước sự kiện 30 phút (Check-in &amp; minh chứng)
                   </option>
                   <option value="session_reminder">
-                    ⏰ Nhắc trước giờ tự học (bấm vào mở Focus Mode ngay)
+                    Nhắc trước phiên tập trung (Mở Focus Mode)
                   </option>
                   <option value="morning_brief">
-                    ☀️ Bản tin sáng 07:30 (tóm tắt lịch hôm nay)
+                    Bản tin sáng 07:30 (Tóm tắt lịch trong ngày)
                   </option>
                   <option value="evening_checkin">
-                    🌙 Check-in buổi tối 21:30 (gợi ý Auto-Reschedule)
+                    Tổng kết buổi tối 21:30 (Gợi ý điều phối lại)
                   </option>
                   <option value="demo_test">
-                    🚀 Thông báo Demo nhanh
+                    Thông báo kiểm tra kết nối
                   </option>
                 </select>
                 <button
@@ -412,7 +412,7 @@ export function DemoToolkitModal({
                 <p className="mt-1 text-[11px] text-slate-500">
                   {isStandalonePwa
                     ? "Đang chạy như ứng dụng độc lập."
-                    : "Cài StudyFlow AI lên màn hình chính điện thoại / máy tính."}
+                    : "Cài WorkAgent lên màn hình chính điện thoại hoặc máy tính."}
                 </p>
               </div>
               <button
@@ -440,8 +440,8 @@ export function DemoToolkitModal({
               </div>
               <a
                 href="/api/schedule/export-ics"
-                download="studyflow-schedule.ics"
-                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                download="workagent-schedule.ics"
+                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
               >
                 <Download className="h-3.5 w-3.5" />
                 Tải file .ics
@@ -451,9 +451,9 @@ export function DemoToolkitModal({
             <div className="flex flex-col justify-between rounded-2xl border border-slate-200 p-3.5 dark:border-slate-800">
               <div>
                 <RotateCcw className="mb-2 h-5 w-5 text-amber-600" />
-                <h4 className="text-xs font-bold">Reset Demo mẫu</h4>
+                <h4 className="text-xs font-bold">Khôi phục dữ liệu mẫu</h4>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Khôi phục TKB mẫu & đồ án 2 tuần sạch đẹp trước giờ thuyết trình.
+                  Khởi tạo lại lịch trình và dữ liệu mẫu tiêu chuẩn cho không gian làm việc này.
                 </p>
               </div>
               <button

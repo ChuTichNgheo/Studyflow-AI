@@ -66,7 +66,7 @@ export function buildGroundedPortfolioMarkdown(
     `**Đơn vị đào tạo:** ${facts.university} — Ngành ${facts.majorName}`
   );
   lines.push(
-    `*Hồ sơ năng lực tự động tổng hợp từ dữ liệu học tập thực tế trên StudyFlow AI (${facts.generatedDateVN})*`
+    `*Hồ sơ năng lực tự động tổng hợp từ dữ liệu thực tế trên WorkAgent (${facts.generatedDateVN})*`
   );
   lines.push("");
 
@@ -125,7 +125,7 @@ export function buildGroundedPortfolioMarkdown(
   lines.push("## 3. ĐỒ ÁN MÔN HỌC & DỰ ÁN THỰC CHIẾN");
   if (facts.projects.length === 0) {
     lines.push(
-      "- *Chưa có đồ án/mục tiêu nào được ghi nhận — hãy thêm đồ án trên StudyFlow AI để tự động đưa vào CV.*"
+      "- *Chưa có đồ án/mục tiêu nào được ghi nhận — hãy thêm mục tiêu trên WorkAgent để tự động đưa vào CV.*"
     );
   } else {
     for (const p of facts.projects.slice(0, 8)) {

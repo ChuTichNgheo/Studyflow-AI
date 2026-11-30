@@ -46,8 +46,8 @@ export function OverloadBanner({
             <p className="mt-0.5 text-[11px] text-amber-800 dark:text-amber-300">
               {aiAdvice?.analysis ||
                 (goalNames
-                  ? `Mục tiêu ảnh hưởng: ${goalNames}. Thuật toán tuyệt đối không nhồi bừa xuyên đêm.`
-                  : "Thuật toán phát hiện tổng giờ trống hợp lệ nhỏ hơn khối lượng cần học.")}
+                  ? `Mục tiêu ảnh hưởng: ${goalNames}. Hệ thống luôn bảo vệ giờ nghỉ và không xếp chồng lịch.`
+                  : "Hệ thống phát hiện tổng quỹ thời gian trống hiện nhỏ hơn khối lượng cần thực hiện.")}
             </p>
           </div>
         </div>
@@ -57,17 +57,17 @@ export function OverloadBanner({
             type="button"
             onClick={() =>
               onAskAiRescue(
-                `Lịch học của mình đang bị quá tải${
+                `Lịch trình hiện đang bị quá tải${
                   hoursText ? ` (thiếu ${hoursText})` : ""
                 }${
                   goalNames ? ` cho mục tiêu: ${goalNames}` : ""
-                }. Hãy tư vấn giúp mình cách cắt giảm hoặc sắp xếp lại ưu tiên hợp lý nhất!`
+                }. Hãy tư vấn phương án tối ưu thứ tự ưu tiên hoặc điều chỉnh khối lượng hợp lý.`
               )
             }
             className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-amber-700"
           >
             <Sparkles className="h-3 w-3" />
-            Hỏi AI cách cắt giảm
+            Nhờ AI tối ưu ưu tiên
           </button>
           <button
             type="button"
@@ -75,7 +75,7 @@ export function OverloadBanner({
             className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-50 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-200"
           >
             <Flame className="h-3 w-3 text-orange-500" />
-            Xếp lại
+            Điều phối lại
           </button>
           {onDismiss && (
             <button

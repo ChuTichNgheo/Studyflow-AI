@@ -127,7 +127,7 @@ export function buildEventPrepContext(params: {
   const checklist = isDrlEvent
     ? [
         "Mang thẻ sinh viên / điện thoại sẵn sàng quét QR điểm danh ĐRL",
-        "Chụp 1 ảnh check-in tại sự kiện rồi gửi vào StudyFlow AI để lưu minh chứng cộng điểm",
+        "Chụp 1 ảnh check-in tại sự kiện rồi gửi vào WorkAgent để lưu minh chứng cộng điểm",
       ]
     : [
         "Kiểm tra địa điểm & chuẩn bị di chuyển sớm để không trễ giờ",

@@ -60,8 +60,8 @@ export function MissedSessionsBanner({
 
       const msg =
         data.cancelledCount > 0
-          ? `Đã tự động cứu ${data.cancelledCount} phiên bị lỡ sang ${data.createdCount} khung giờ trống mới (0% trùng)!`
-          : "Các phiên đã được đồng bộ gọn gàng!";
+          ? `Đã tự động điều phối ${data.cancelledCount} phiên quá giờ sang ${data.createdCount} khung giờ trống mới (0% trùng).`
+          : "Lịch trình đã được đồng bộ gọn gàng.";
       await onRescued(msg);
     } finally {
       setBusy(false);
@@ -69,13 +69,13 @@ export function MissedSessionsBanner({
   };
 
   return (
-    <div className="border-b border-indigo-200 bg-gradient-to-r from-indigo-50 via-blue-50 to-indigo-50 px-4 py-2 dark:border-indigo-900/70 dark:from-indigo-950/50 dark:via-blue-950/40 dark:to-indigo-950/50">
+    <div className="border-b border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 text-xs">
-          <ClockAlert className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-          <p className="text-indigo-950 dark:text-indigo-100">
-            <strong>Bạn vừa lỡ {missedSessions.length} phiên học đã qua giờ</strong>
-            <span className="hidden text-indigo-700/90 sm:inline dark:text-indigo-300">
+          <ClockAlert className="h-4 w-4 shrink-0 text-[var(--accent-text)]" />
+          <p className="text-[var(--foreground)]">
+            <strong>Có {missedSessions.length} phiên đã qua giờ chưa hoàn thành</strong>
+            <span className="hidden text-[var(--muted-foreground)] sm:inline">
               {" "}
               ({sampleNames}
               {extraCount > 0 ? ` +${extraCount} phiên khác` : ""})
@@ -88,20 +88,21 @@ export function MissedSessionsBanner({
             type="button"
             disabled={busy}
             onClick={handleAutoRescue}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-indigo-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold text-[var(--primary-foreground)] shadow-2xs transition hover:opacity-90 disabled:opacity-50"
+            style={{ backgroundColor: "var(--primary)" }}
           >
             {busy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            Xếp bù 1 chạm
+            Sắp xếp bù tự động
           </button>
           <button
             type="button"
             onClick={() => setDismissed(true)}
-            title="Ẩn tạm thanh này"
-            className="rounded-lg p-1 text-indigo-500 hover:bg-indigo-200/50"
+            title="Ẩn tạm thông báo"
+            className="rounded-lg p-1 text-[var(--muted-foreground)] hover:bg-black/5 dark:hover:bg-white/10"
           >
             <X className="h-3.5 w-3.5" />
           </button>

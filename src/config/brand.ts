@@ -3,12 +3,12 @@
  * Change product name, tagline, theme colors, or domain here in one place.
  */
 export const BRAND_CONFIG = {
-  appName: "StudyFlow AI",
-  shortName: "StudyFlow AI",
-  tagline: "Zero-Friction AI Study Planner",
+  appName: "WorkAgent",
+  shortName: "WorkAgent",
+  tagline: "Trợ lý Điều phối Lịch trình & Năng suất AI",
   description:
-    "Ứng dụng Web PWA lập kế hoạch & điều phối học tập tự động bằng Kiến trúc lai Hybrid AI + Deterministic Scheduler (0% trùng lịch).",
-  ownerTeam: "StudyFlow Team",
+    "Nền tảng lập kế hoạch và điều phối lịch trình 0% trùng lịch kết hợp AI đa phương thức, quản lý minh chứng và Hồ sơ Năng lực xác thực.",
+  ownerTeam: "WorkAgent Team",
   defaultInstitution: "Đại học Lạc Hồng (LHU)",
   primaryColor: "#0f766e",
   backgroundColor: "#09090b",
@@ -16,5 +16,5 @@ export const BRAND_CONFIG = {
     process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000",
   supportEmail:
     process.env.VAPID_SUBJECT?.replace(/^mailto:/i, "").trim() ||
-    "support@studyflow.app",
+    "support@workagent.app",
 } as const;

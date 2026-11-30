@@ -1325,7 +1325,7 @@ export function SubjectsWorkspace({
               Mục này chưa có nội dung
             </p>
             <p className="mt-1 max-w-xs text-xs text-slate-500">
-              Chỉ cần quăng hoặc dán ảnh vào <strong>Chat AI</strong> bên trái rồi nói “Lưu cho môn {selectedSubject.name}” — AI tự phân loại vào đây!
+              Kéo thả hoặc dán ảnh trực tiếp vào <strong>Chat AI</strong> bên trái và nêu tên môn “{selectedSubject.name}” — hệ thống sẽ tự động phân loại vào mục này.
             </p>
           </div>
         ) : (

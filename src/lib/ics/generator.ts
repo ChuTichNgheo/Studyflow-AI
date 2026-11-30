@@ -43,28 +43,28 @@ export function generateStudyScheduleIcs(
   const lines: string[] = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//StudyFlow AI//LHU Zero-Friction Study Planner//VI",
+    "PRODID:-//WorkAgent//Zero-Conflict AI Scheduler//VI",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    "X-WR-CALNAME:StudyFlow AI - Lịch Tự Học",
+    "X-WR-CALNAME:WorkAgent - Lịch trình",
     "X-WR-TIMEZONE:Asia/Ho_Chi_Minh",
   ];
 
   for (const ev of events) {
     if (ev.status === "rescheduled") continue;
 
-    const summary = `[StudyFlow] ${ev.taskTitle}`;
+    const summary = `[WorkAgent] ${ev.taskTitle}`;
     const descParts = [
       `Mục tiêu: ${ev.goalTitle}`,
       ev.status === "completed" ? "Trạng thái: Đã hoàn thành" : "Trạng thái: Đã xếp lịch (0% trùng)",
     ];
     if (ev.motivationNote) {
-      descParts.push(`Nhắc nhở AI: ${ev.motivationNote}`);
+      descParts.push(`Ghi chú AI: ${ev.motivationNote}`);
     }
 
     lines.push(
       "BEGIN:VEVENT",
-      `UID:studyflow-${ev.id}@lhu.edu.vn`,
+      `UID:workagent-${ev.id}@workagent.app`,
       `DTSTAMP:${nowStamp}`,
       `DTSTART:${formatUtcIcsTimestamp(ev.startAt)}`,
       `DTEND:${formatUtcIcsTimestamp(ev.endAt)}`,

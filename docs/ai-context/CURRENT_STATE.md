@@ -22,14 +22,14 @@
 - [x] **v2 Phiên 8 (Public CV `/p/[slug]` Verified Proof & QR PDF A4):** `pin.ts` (scrypt + `timingSafeEqual` + signed `HttpOnly` cookie), `qr.ts` (`qrcode` SVG), PIN rate-limit (5 sai/15p/IP), `public-profiles.repository.ts`, `public-portfolio.service.ts` (Strict Allowlist `PublicPortfolioDTO`), SSR `/p/[slug]` + Dynamic OG + 3 themes, `PublicCvStudioModal` + QR PDF A4, 89/89 Vitest.
 - [x] **v2 Phiên 9 (Cloud Cron Worker & Resend Email Digest):** `src/lib/cron/auth.ts` (`CRON_SECRET` + `timingSafeEqual`), đa múi giờ IANA, `src/lib/email/{resend,templates}.ts`, `notification-dispatcher.service.ts` (Atomic `ON CONFLICT DO NOTHING` + Push → Resend → In-App fallback), `cron-notifications.service.ts`, 3 routes `/api/cron/*`, `vercel.json`, 104/104 Vitest.
 - [x] **v2 Phiên 10 (Admin Telemetry `/admin`, AI Evals, CI & Playwright E2E):** `requireAdminContext()` + optional `ADMIN_BOOTSTRAP_EMAILS`, `admin-telemetry.{repository,service}.ts` (0 PII), `GET /api/admin/telemetry`, `/admin` Dashboard, 25-case AI Eval Suite (`tests/evals/`), `eslint.config.mjs` (0 warn/err), `saas-guardrails.contract.test.ts`, `.github/workflows/ci.yml` (kèm Postgres 16 integration), Playwright E2E (`8/8 PASS`), **116/116 Vitest PASS**.
-- [x] **v2 UX/UI 2026 Refresh:** Warm Paper Light (`#F9F9F8`) / Deep Zinc Dark (`#09090B`) + `ThemeProvider` (Light/Dark/System), `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums`), Persona-Adaptive Accents (`student` Deep Teal, `educator` Sage, `pro` Graphite, `team` Ocean), `CommandPalette` (`Ctrl+K`), Mobile PWA Bottom Tab Bar, AI Thinking Shimmer, Ambient Focus Mode, Split `/login`, Bento Grid 2.0 `/p/[slug]` (`eslint` 0/0, `tsc` 0, `next build` xanh, 116/116 Vitest).
+- [x] **v2 UX/UI 2026 & WorkAgent Go-Live Ready:** Rebrand chính thức sang **WorkAgent** (`brand.ts`, PWA/SW, `.ics`, Push, Portfolio), chuẩn hóa copy chuyên nghiệp toàn UI, tinh chỉnh `vercel.json` tương thích Vercel Hobby (2 daily crons), nâng cấp UI 2026 (Warm Paper/Deep Zinc, ThemeProvider, Persona Accents, `Ctrl+K`, Mobile Bottom Bar, Split `/login`, Bento `/p/[slug]`), `eslint` 0/0, `tsc` 0, `next build` xanh, 116/116 Vitest.
 
 ## 3. Luật kỹ thuật sống còn (Bắt buộc nhớ)
 1. **Gemini 3.x:** Giữ 2-phase `maxSteps: 1` trong `/api/chat` (`ADR-002`); không hardcode model; không dùng `gemini-2.5-*`.
 2. **Zero-IDOR, Admin Guard, PII Firewall, Cron & R2:** Server Auth chỉ dùng `supabase.auth.getUser()`; cấm raw `db.*` trong route handler; `/api/admin/**` bắt buộc `requireAdminContext()`; `/p/[slug]` chỉ đọc qua `public-portfolio.service.ts` + SQL loại `private`; `/api/cron/*` bắt buộc `requireCronAuth()` + `ON CONFLICT DO NOTHING`.
 3. **Windows / PowerShell 5.1:** Dùng `npm.cmd`/`npx.cmd` + `$LASTEXITCODE`; không `--turbopack`; build kiểm chứng dùng `$env:NEXT_DIST_DIR='.next-verify'` (dọn `.next-verify` & `git checkout -- tsconfig.json` sau build).
 
-## 4. Việc tiếp theo (Go-Live Production trên Vercel)
-1. Commit sạch nhánh `v2/cloud-saas` và push lên GitHub để kích hoạt pipeline CI (`.github/workflows/ci.yml`).
-2. Cấu hình biến môi trường production trên Vercel (Supabase, Gemini, `BYOK_ENCRYPTION_KEY`, `CRON_SECRET`, Cloudflare R2, Resend, VAPID, `ADMIN_BOOTSTRAP_EMAILS`) và deploy.
-3. Chốt tên thương hiệu chính thức tại 1 file duy nhất `src/config/brand.ts` và gắn domain thật.
+## 4. Việc tiếp theo (Go-Live Production trên Vercel Hobby)
+1. Commit sạch nhánh `v2/cloud-saas` và push lên GitHub.
+2. Import `.env` trên Vercel (`workagent`), cập nhật `NEXT_PUBLIC_APP_URL` sang domain thật và cấu hình Supabase Auth Redirect URLs (`https://workagent.vercel.app/**`).
+3. (Tùy chọn) Gắn cron miễn phí trên `cron-job.org` gọi `GET /api/cron/reminders` kèm `Authorization: Bearer <CRON_SECRET>` mỗi 5 phút.

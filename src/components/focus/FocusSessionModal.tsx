@@ -105,17 +105,17 @@ export function FocusSessionModal({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             preset: "tonight_off",
-            reason: `Mệt trong lúc học "${session.taskTitle}" — dời tự động từ Focus Mode`,
+            reason: `Điều phối lại tự động từ Focus Mode cho "${session.taskTitle}"`,
             logToChat: true,
           }),
-          fallbackErrorMessage: "Không thể dời lịch lúc này.",
+          fallbackErrorMessage: "Không thể điều phối lại lịch lúc này.",
         }
       );
 
       const msg =
         data.cancelledCount > 0
-          ? `Đã dời ${data.cancelledCount} phiên sang khung giờ trống mới (0% trùng) — nghỉ ngơi đi nhé!`
-          : "Đã khóa khung giờ nghỉ tối nay — không có phiên nào bị đụng giờ!";
+          ? `Đã chuyển ${data.cancelledCount} phiên sang khung giờ trống mới (0% trùng).`
+          : "Đã khóa khung giờ nghỉ tối nay — không có phiên nào bị xung đột.";
       setRescueFeedback(msg);
       await onAutoRescued(msg);
     } catch (err) {
@@ -326,7 +326,7 @@ export function FocusSessionModal({
               ) : (
                 <CheckCircle2 className="h-4 w-4" />
               )}
-              Xong phiên này
+              Hoàn thành phiên
             </button>
 
             <button
@@ -340,7 +340,7 @@ export function FocusSessionModal({
               ) : (
                 <Flame className="h-4 w-4" />
               )}
-              Mệt quá, dời hộ mình
+              Tạm dừng &amp; Dời lịch
             </button>
           </div>
         </div>

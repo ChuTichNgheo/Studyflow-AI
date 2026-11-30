@@ -88,36 +88,36 @@ const PRESETS: Array<{
 }> = [
   {
     id: "tonight_off",
-    title: "Tối nay mệt / bận không học nổi",
-    desc: "Khóa khung tối nay (18:00 → giờ ngủ) và tự dời toàn bộ phiên tối nay sang ngày mai/ngày trống.",
+    title: "Chặn buổi tối hôm nay",
+    desc: "Khóa khung 18:00 đến giờ nghỉ và tự động chuyển toàn bộ phiên tối nay sang khung giờ trống kế tiếp.",
     icon: Moon,
-    accent: "text-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 dark:text-indigo-300",
+    accent: "text-teal-700 bg-teal-50 dark:bg-teal-950/60 dark:text-teal-300",
   },
   {
     id: "today_off",
-    title: "Hôm nay bận cả phần còn lại",
-    desc: "Gom toàn bộ lịch học chưa xong của hôm nay phân bổ đều sang các ngày tới trước deadline.",
+    title: "Chặn phần còn lại của hôm nay",
+    desc: "Phân bổ đều toàn bộ phiên chưa hoàn thành trong hôm nay sang các ngày tới trước hạn chót.",
     icon: CalendarClock,
-    accent: "text-amber-600 bg-amber-50 dark:bg-amber-950/60 dark:text-amber-300",
+    accent: "text-amber-700 bg-amber-50 dark:bg-amber-950/60 dark:text-amber-300",
   },
   {
     id: "missed_only",
-    title: "Chỉ dời các buổi đã lỡ / trùng TKB",
-    desc: "Giữ nguyên các buổi sắp tới còn đẹp, chỉ cứu những phiên đã quá giờ hoặc đụng lịch bận mới.",
+    title: "Chỉ sắp xếp lại phiên bị lỡ hoặc xung đột",
+    desc: "Giữ nguyên lịch hợp lệ sắp tới, chỉ phân bổ lại các phiên quá giờ hoặc trùng khung bận mới.",
     icon: Clock,
-    accent: "text-blue-600 bg-blue-50 dark:bg-blue-950/60 dark:text-blue-300",
+    accent: "text-sky-700 bg-sky-50 dark:bg-sky-950/60 dark:text-sky-300",
   },
   {
     id: "rebalance_all",
-    title: "Tối ưu lại toàn bộ lịch chưa học",
-    desc: "Chạy lại thuật toán phân bổ đều cho tất cả phiên chưa hoàn thành theo ưu tiên & deadline mới nhất.",
+    title: "Tối ưu lại toàn bộ lịch chưa hoàn thành",
+    desc: "Chạy lại thuật toán phân bổ đều cho tất cả phiên còn lại theo mức ưu tiên và hạn chót mới nhất.",
     icon: RefreshCw,
-    accent: "text-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 dark:text-emerald-300",
+    accent: "text-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 dark:text-emerald-300",
   },
   {
     id: "custom_busy",
-    title: "Chặn khung giờ bận đột xuất tùy chọn",
-    desc: "Tự chọn ngày và giờ bận đột xuất — hệ thống tự khóa khung đó và dời mọi phiên bị trùng.",
+    title: "Chặn khung giờ bận đột xuất",
+    desc: "Chọn ngày và khung giờ phát sinh việc bận — hệ thống tự khóa khung đó và dời mọi phiên bị trùng.",
     icon: Flame,
     accent: "text-rose-600 bg-rose-50 dark:bg-rose-950/60 dark:text-rose-300",
   },
@@ -191,10 +191,10 @@ export function PanicRescheduleDialog({
             </div>
             <div>
               <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-50">
-                Vỡ kế hoạch — Xếp lại hộ tôi (1 chạm)
+                Điều phối lại lịch trình tự động
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                Thuật toán Deterministic Engine tự gom việc dở dang và phân bổ vào khung trống 0% trùng.
+                Thuật toán xác định tự động gom các phiên dở dang và phân bổ vào khung giờ trống (0% trùng).
               </p>
             </div>
           </div>

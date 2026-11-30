@@ -635,10 +635,10 @@ export function StudyFlowWorkspace({
               type="button"
               onClick={() => setDemoToolkitOpen(true)}
               className="hidden items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-semibold text-[var(--foreground)]/85 transition hover:bg-[var(--muted)] md:inline-flex"
-              title="Thông báo Web Push, Cài PWA, Xuất .ics & Demo"
+              title="Thông báo Web Push, Cài ứng dụng PWA & Xuất lịch .ics"
             >
               <BellRing className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span className="hidden 2xl:inline">Push & Demo</span>
+              <span className="hidden 2xl:inline">Thông báo &amp; Đồng bộ</span>
             </button>
 
             <ThemeToggleButton />
@@ -1023,7 +1023,7 @@ export function StudyFlowWorkspace({
           onClose={() => setFocusSession(null)}
           onCompletedSession={async (sess) => {
             await refreshSchedule();
-            showToast(`Tuyệt vời! Bạn đã hoàn thành phiên "${sess.taskTitle}"!`);
+            showToast(`Đã hoàn thành phiên "${sess.taskTitle}".`);
           }}
           onAutoRescued={async (msg) => {
             await Promise.all([refreshSchedule(), refreshMessages()]);

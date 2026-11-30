@@ -1,4 +1,4 @@
-// StudyFlow AI — Custom PWA Service Worker (Web Push + Deep-Link Open)
+// WorkAgent — Custom PWA Service Worker (Web Push + Deep-Link Open)
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -13,10 +13,10 @@ self.addEventListener("fetch", () => {});
 
 self.addEventListener("push", (event) => {
   let payload = {
-    title: "StudyFlow AI — Nhắc học tập",
-    body: "Đã đến giờ bắt đầu phiên tự học của bạn rồi!",
+    title: "WorkAgent — Nhắc lịch trình",
+    body: "Đã đến giờ bắt đầu phiên làm việc của bạn.",
     url: "/",
-    tag: "studyflow-reminder",
+    tag: "workagent-reminder",
   };
 
   if (event.data) {
