@@ -1,17 +1,10 @@
 import crypto from "node:crypto";
 import { generateObject } from "ai";
-import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { db, getOrCreatePreferences, toSchedulerPreferences } from "@/db";
-import {
-  fixedBlocks,
-  goals,
-  studySessions,
-  subjectItems,
-  subjects,
-  tasks,
-  type Subject,
-} from "@/db/schema";
+import { BRAND_CONFIG } from "@/config/brand";
+import type { PgDatabase } from "@/db/pg";
+import { goals, tasks } from "@/db/pg/schema";
+import { ApiError, notFoundError } from "@/lib/http/errors";
 import {
   DAY_MS,
   addDaysVN,
@@ -23,25 +16,39 @@ import {
   type OverloadReport,
   type WhatIfSimulationResult,
 } from "@/lib/scheduler";
-import { saveSubjectImageFile } from "@/lib/storage/uploads";
-import { isApiKeyConfigured, withModelFallback } from "./provider";
+import {
+  rollbackUploadedWorkspaceMedia,
+  uploadWorkspaceMedia,
+} from "@/server/services/media.service";
+import { normalizeVietnameseText } from "@/lib/subjects/normalize";
+import { listFixedBlocksByWorkspace } from "@/server/repositories/fixed-blocks.repository";
+import { listGoalsByWorkspace } from "@/server/repositories/goals.repository";
+import { getOrCreatePreferencesForWorkspace } from "@/server/repositories/preferences.repository";
+import {
+  createSessionsBatchInWorkspace,
+  listSessionsByWorkspace,
+} from "@/server/repositories/sessions.repository";
+import {
+  createSubjectItemInWorkspace,
+  toSubjectItemDTO,
+  type SubjectItemCategory,
+} from "@/server/repositories/subject-items.repository";
+import {
+  findOrCreateSubjectByNameInWorkspace,
+  getSubjectByIdInWorkspace,
+  listSubjectsByWorkspace,
+} from "@/server/repositories/subjects.repository";
+import { listTasksByWorkspace } from "@/server/repositories/tasks.repository";
+import { toPgSchedulerPreferences } from "@/server/services/schedule.service";
+import {
+  runGuardedAiExecution,
+  type GuardedAiContext,
+  type QuotaMetaPayload,
+} from "@/server/services/ai-guard.service";
+import { withModelFallback } from "./provider";
 
-export type SubjectItemCategory =
-  | "bonus_point"
-  | "board_note"
-  | "homework"
-  | "exam_score"
-  | "resource";
-
-const SUBJECT_PALETTE = [
-  "#7c3aed", // Violet
-  "#2563eb", // Blue
-  "#059669", // Emerald
-  "#d97706", // Amber
-  "#e11d48", // Rose
-  "#0891b2", // Cyan
-  "#4f46e5", // Indigo
-];
+export { normalizeVietnameseText };
+export type { SubjectItemCategory };
 
 const DAY_NAMES_VN = [
   "Chủ Nhật",
@@ -100,7 +107,9 @@ export const subjectImageAnalysisSchema = z.object({
         .string()
         .max(120)
         .optional()
-        .describe("Tên mục tiêu ngắn gọn để xếp lên lịch (VD: Làm bài tập chương 4 Toán rời rạc)"),
+        .describe(
+          "Tên mục tiêu ngắn gọn để xếp lên lịch (VD: Làm bài tập chương 4 Toán rời rạc)"
+        ),
       deadlineDate: z
         .string()
         .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -193,75 +202,6 @@ export interface AutoScheduledPhotoPlan {
   }>;
 }
 
-export function normalizeVietnameseText(input: string): string {
-  return input
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-export function pickSubjectColor(): string {
-  const count = db.select().from(subjects).all().length;
-  return SUBJECT_PALETTE[count % SUBJECT_PALETTE.length];
-}
-
-/**
- * Tìm môn học hiện có theo tên (hỗ trợ không dấu, VD "môn toán" -> "Toán rời rạc"),
- * hoặc tự tạo môn mới nếu chưa tồn tại.
- */
-export function findOrCreateSubjectByName(rawName: string): {
-  subject: Subject;
-  createdNew: boolean;
-} {
-  const cleanedName = rawName.replace(/^(môn|mon)\s+/i, "").trim();
-  const targetNorm = normalizeVietnameseText(cleanedName);
-  const allSubjects = db
-    .select()
-    .from(subjects)
-    .orderBy(asc(subjects.createdAt))
-    .all();
-
-  const exact = allSubjects.find(
-    (s) => normalizeVietnameseText(s.name) === targetNorm
-  );
-  if (exact) return { subject: exact, createdNew: false };
-
-  if (targetNorm.length >= 2) {
-    const partialMatches = allSubjects.filter((s) => {
-      const sNorm = normalizeVietnameseText(s.name);
-      return sNorm.includes(targetNorm) || targetNorm.includes(sNorm);
-    });
-    if (partialMatches.length === 1) {
-      return { subject: partialMatches[0], createdNew: false };
-    }
-  }
-
-  const finalName = cleanedName || "Môn học chung";
-  const newSubject: Subject = {
-    id: crypto.randomUUID(),
-    name: finalName,
-    code: null,
-    lecturer: null,
-    room: null,
-    credits: 3,
-    semester: "HK1 2026-2027",
-    status: "active",
-    finalScore10: null,
-    categoryGroup: "major",
-    color: pickSubjectColor(),
-    notes: null,
-    createdAt: new Date(),
-  };
-
-  db.insert(subjects).values(newSubject).run();
-  return { subject: newSubject, createdNew: true };
-}
-
 function inferCategoryFromText(text: string): SubjectItemCategory {
   const norm = normalizeVietnameseText(text);
   if (
@@ -297,27 +237,40 @@ function inferCategoryFromText(text: string): SubjectItemCategory {
   return "board_note";
 }
 
-export async function analyzeAndSaveSubjectImage(params: {
-  file: File;
-  userInstruction: string;
-  explicitSubjectId?: string | null;
-  explicitCategory?: SubjectItemCategory | null;
-  explicitTitle?: string | null;
-  explicitScoreValue?: string | null;
-  autoScheduleIfDetected?: boolean;
-}) {
+export async function analyzeAndSaveSubjectImage(
+  db: PgDatabase,
+  ctx: GuardedAiContext,
+  params: {
+    file: File;
+    userInstruction: string;
+    explicitSubjectId?: string | null;
+    explicitCategory?: SubjectItemCategory | null;
+    explicitTitle?: string | null;
+    explicitScoreValue?: string | null;
+    autoScheduleIfDetected?: boolean;
+  }
+) {
   const nowMs = Date.now();
   const vnNow = toVNDateParts(nowMs);
-  const saved = await saveSubjectImageFile(params.file);
-  const allSubjects = db
-    .select()
-    .from(subjects)
-    .orderBy(asc(subjects.name))
-    .all();
+  const allSubjects = await listSubjectsByWorkspace(db, ctx.workspaceId);
 
-  const explicitSubject = params.explicitSubjectId
-    ? allSubjects.find((s) => s.id === params.explicitSubjectId) ?? null
-    : null;
+  let explicitSubject = null;
+  if (params.explicitSubjectId) {
+    explicitSubject = await getSubjectByIdInWorkspace(
+      db,
+      ctx.workspaceId,
+      params.explicitSubjectId
+    );
+    if (!explicitSubject) {
+      throw notFoundError("Không tìm thấy môn học tương ứng trong workspace.");
+    }
+  }
+
+  const uploaded = await uploadWorkspaceMedia(db, ctx, {
+    file: params.file,
+    category: "subjects",
+    allowedKinds: ["image"],
+  });
 
   let analysis: z.infer<typeof subjectImageAnalysisSchema> = {
     matchedSubjectName: explicitSubject?.name || "Môn học chung",
@@ -337,30 +290,35 @@ export async function analyzeAndSaveSubjectImage(params: {
   };
 
   let usedModelId: string | null = null;
+  let fallbackUsed = false;
+  let quotaMeta: QuotaMetaPayload | null = null;
 
-  if (isApiKeyConfigured()) {
-    try {
-      const subjectListStr =
-        allSubjects.length > 0
-          ? allSubjects.map((s) => `- ${s.name}`).join("\n")
-          : "(Chưa có môn nào — hãy đặt tên môn tiếng Việt gọn gàng từ câu lệnh hoặc ảnh)";
+  try {
+    const subjectListStr =
+      allSubjects.length > 0
+        ? allSubjects.map((s) => `- ${s.name}`).join("\n")
+        : "(Chưa có môn nào — hãy đặt tên môn tiếng Việt gọn gàng từ câu lệnh hoặc ảnh)";
 
-      const { result, usedModelId: modelId } = await withModelFallback(
-        ["primary", "fast", "vision", "fallback"],
-        async (model, _id, _tier, abortSignal) =>
-          generateObject({
-            model,
-            schema: subjectImageAnalysisSchema,
-            maxRetries: 0,
-            abortSignal,
-            temperature: 0.15,
-            messages: [
-              {
-                role: "user",
-                content: [
-                  {
-                    type: "text",
-                    text: `Bạn là trợ lý phân loại kho ảnh học tập & tự động phát hiện deadline cho sinh viên ĐH Lạc Hồng (LHU).
+    const guarded = await runGuardedAiExecution(db, ctx, {
+      actionType: "ocr_subject_item",
+      quotaBucket: "ocr_monthly",
+      execute: (runtime) =>
+        withModelFallback(
+          ["primary", "fast", "vision", "fallback"],
+          async (model, _id, _tier, abortSignal) =>
+            generateObject({
+              model,
+              schema: subjectImageAnalysisSchema,
+              maxRetries: 0,
+              abortSignal,
+              temperature: 0.15,
+              messages: [
+                {
+                  role: "user",
+                  content: [
+                    {
+                      type: "text",
+                      text: `Bạn là trợ lý phân loại kho ảnh học tập & tự động phát hiện deadline cho sinh viên ${BRAND_CONFIG.defaultInstitution}.
 Thời gian hiện tại: **${DAY_NAMES_VN[vnNow.dayOfWeek]}, ngày ${vnNow.dateStr} lúc ${vnNow.timeStr}** (giờ Việt Nam).
 Sinh viên vừa gửi ảnh kèm yêu cầu: "${params.userInstruction || "Lưu ảnh học tập này"}"
 ${explicitSubject ? `Sinh viên đã chọn sẵn môn: "${explicitSubject.name}".` : ""}
@@ -377,64 +335,103 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
 4. **QUAN TRỌNG (Bóc ảnh Poster Sự kiện trường / Hội thảo / CLB / Điểm rèn luyện — Chặng 7A):**
    - Nếu ảnh là **Poster hoặc Thông báo sự kiện ngoại khóa / Hội thảo / Workshop / CLB / Tình nguyện** có ngày giờ diễn ra: đặt \`campusEvent.isCampusEventPoster = true\`, trích \`eventTitle\`, \`dateStr\`, \`startTime\`, \`endTime\` (nếu poster chỉ ghi giờ bắt đầu thì ước lượng kết thúc +2 tiếng), \`location\`, \`drlPoints\` (VD: "+5 ĐRL"), và đặt \`matchedSubjectName = "Hoạt động & Điểm rèn luyện"\`, \`category = "resource"\`, \`actionableDeadline.shouldAutoSchedule = false\`.
    - Nếu lời nhắn của sinh viên mang tính hỏi thử (*"có nên đi không"*, *"đi có kịp deadline không"*) -> đặt \`campusEvent.isAskingToSimulateOnly = true\`.`,
-                  },
-                  {
-                    type: "image",
-                    image: saved.bytes,
-                    mimeType: saved.mimeType,
-                  },
-                ],
-              },
-            ],
-          }),
-        { timeoutMs: 22_000 }
-      );
+                    },
+                    {
+                      type: "image",
+                      image: uploaded.bytes,
+                      mimeType: uploaded.mimeType,
+                    },
+                  ],
+                },
+              ],
+            }),
+          {
+            timeoutMs: 22_000,
+            apiKey: runtime.apiKey,
+            keySource: runtime.keySource,
+          }
+        ),
+    });
 
-      analysis = result.object;
-      usedModelId = modelId;
-    } catch (err) {
-      console.warn(
-        "[StudyFlow AI] Subject image Vision fallback to manual metadata:",
-        err instanceof Error ? err.message : err
+    analysis = guarded.result.object;
+    usedModelId = guarded.usedModelId;
+    fallbackUsed = guarded.fallbackUsed;
+    quotaMeta = guarded.quota;
+  } catch (err) {
+    // Propagate 402 QUOTA_EXCEEDED and 429 RATE_LIMITED cleanly after rolling back R2 object + storage_kb
+    if (
+      err instanceof ApiError &&
+      (err.code === "QUOTA_EXCEEDED" || err.code === "RATE_LIMITED")
+    ) {
+      await rollbackUploadedWorkspaceMedia(
+        db,
+        ctx.workspaceId,
+        uploaded,
+        ctx.requestId
       );
+      throw err;
     }
+    console.warn(
+      "[StudyFlow AI] Subject image Vision fallback to manual metadata:",
+      err instanceof Error ? err.message : err
+    );
   }
 
-  const target = explicitSubject
-    ? { subject: explicitSubject, createdNew: false }
-    : findOrCreateSubjectByName(analysis.matchedSubjectName);
+  let target: { subject: typeof explicitSubject extends infer T ? NonNullable<T> : never; createdNew: boolean };
+  let createdItem: Awaited<ReturnType<typeof createSubjectItemInWorkspace>>;
+  try {
+    target = explicitSubject
+      ? { subject: explicitSubject, createdNew: false }
+      : await findOrCreateSubjectByNameInWorkspace(
+          db,
+          ctx.workspaceId,
+          ctx.userId,
+          analysis.matchedSubjectName
+        );
 
-  const finalCategory = params.explicitCategory || analysis.category;
-  const finalTitle = params.explicitTitle?.trim() || analysis.title;
-  const finalScore =
-    params.explicitScoreValue?.trim() ||
-    analysis.campusEvent?.drlPoints?.trim() ||
-    analysis.scoreValue ||
-    null;
+    const finalCategory = params.explicitCategory || analysis.category;
+    const finalTitle = params.explicitTitle?.trim() || analysis.title;
+    const finalScore =
+      params.explicitScoreValue?.trim() ||
+      analysis.campusEvent?.drlPoints?.trim() ||
+      analysis.scoreValue ||
+      null;
 
-  const now = new Date(nowMs);
-  const itemRow = {
-    id: crypto.randomUUID(),
-    subjectId: target.subject.id,
-    category: finalCategory,
-    title: finalTitle,
-    note: params.userInstruction.trim() || null,
-    aiSummary: analysis.aiSummary,
-    scoreValue: finalScore,
-    tagsJson: JSON.stringify(analysis.tags ?? []),
-    imagePath: saved.publicUrl,
-    capturedAt: now,
-    createdAt: now,
-  };
+    const now = new Date(nowMs);
+    createdItem = await createSubjectItemInWorkspace(
+      db,
+      ctx.workspaceId,
+      ctx.userId,
+      {
+        subjectId: target.subject.id,
+        category: finalCategory,
+        title: finalTitle,
+        note: params.userInstruction.trim() || null,
+        aiSummary: analysis.aiSummary,
+        scoreValue: finalScore,
+        tags: analysis.tags ?? [],
+        assetKey: uploaded.assetKey,
+        assetMimeType: uploaded.mimeType,
+        assetSizeBytes: uploaded.sizeBytes,
+        capturedAt: now,
+      }
+    );
+  } catch (dbErr) {
+    await rollbackUploadedWorkspaceMedia(
+      db,
+      ctx.workspaceId,
+      uploaded,
+      ctx.requestId
+    );
+    throw dbErr;
+  }
 
-  db.insert(subjectItems).values(itemRow).run();
+  const finalTitle = createdItem.title;
+  const now = createdItem.capturedAt;
 
   const freshSubject =
-    db
-      .select()
-      .from(subjects)
-      .where(eq(subjects.id, target.subject.id))
-      .get() ?? target.subject;
+    (await getSubjectByIdInWorkspace(db, ctx.workspaceId, target.subject.id)) ??
+    target.subject;
 
   // ===========================================================================
   // CHẶNG 6B: Tự động chạy Deterministic Scheduler nếu ảnh là Đề bài / Lịch thi có hạn nộp!
@@ -449,7 +446,6 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
 
     let deadlineAt = fromVNDateTime(chosenDate, chosenTime);
     if (deadlineAt <= nowMs + 60 * 60 * 1000) {
-      // Nếu ngày đọc ra bị sát/quá khứ -> tự đẩy an toàn +3 ngày
       deadlineAt = fromVNDateTime(addDaysVN(vnNow.dateStr, 3), "22:00");
     }
 
@@ -472,6 +468,8 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
 
     const taskRows = rawSubtasks.map((st, idx) => ({
       id: crypto.randomUUID(),
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
       goalId,
       title: st.title,
       description: `Tự động tạo từ ảnh lưu trong môn ${freshSubject.name}`,
@@ -480,19 +478,18 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
       difficulty: st.difficulty,
       status: "todo" as const,
       createdAt: now,
+      updatedAt: now,
     }));
 
-    const pref = await getOrCreatePreferences();
-    const allFixed = db.select().from(fixedBlocks).all();
-    const existingSessions = db
-      .select()
-      .from(studySessions)
-      .where(eq(studySessions.status, "scheduled"))
-      .all();
+    const [pref, allFixed, existingSessions] = await Promise.all([
+      getOrCreatePreferencesForWorkspace(db, ctx.workspaceId, ctx.userId),
+      listFixedBlocksByWorkspace(db, ctx.workspaceId),
+      listSessionsByWorkspace(db, ctx.workspaceId, { status: "scheduled" }),
+    ]);
 
     const plan = planTasksDeterministically({
       nowMs,
-      preferences: toSchedulerPreferences(pref),
+      preferences: toPgSchedulerPreferences(pref, ctx.timezone),
       fixedBlocks: allFixed,
       existingSessions: existingSessions.map((s) => ({
         id: s.id,
@@ -516,39 +513,39 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
     });
 
     if (plan.invariantCheck.valid) {
-      db.transaction((tx) => {
-        tx.insert(goals)
-          .values({
-            id: goalId,
-            title: goalTitle,
-            description: analysis.aiSummary,
-            deadlineAt: new Date(deadlineAt),
-            priority,
-            color: goalColor,
-            status: plan.overload.isOverloaded ? "at_risk" : "active",
-            createdAt: now,
-          })
-          .run();
+      await db.transaction(async (tx) => {
+        await tx.insert(goals).values({
+          id: goalId,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+          title: goalTitle,
+          description: analysis.aiSummary,
+          deadlineAt: new Date(deadlineAt),
+          priority,
+          color: goalColor,
+          status: plan.overload.isOverloaded ? "at_risk" : "active",
+          createdAt: now,
+          updatedAt: now,
+        });
 
-        tx.insert(tasks).values(taskRows).run();
+        await tx.insert(tasks).values(taskRows);
 
         if (plan.sessions.length > 0) {
-          tx.insert(studySessions)
-            .values(
-              plan.sessions.map((s) => ({
-                id: crypto.randomUUID(),
-                taskId: s.taskId,
-                goalId: s.goalId,
-                startAt: new Date(s.startAt),
-                endAt: new Date(s.endAt),
-                status: "scheduled" as const,
-                aiMotivationNote: `Tự động xếp từ ảnh đề bài môn ${freshSubject.name} — tập trung ${s.durationMinutes} phút cho "${s.taskTitle}"!`,
-                remindedAt: null,
-                rescheduleCount: 0,
-                createdAt: now,
-              }))
-            )
-            .run();
+          await createSessionsBatchInWorkspace(
+            tx,
+            ctx.workspaceId,
+            ctx.userId,
+            plan.sessions.map((s) => ({
+              taskId: s.taskId,
+              goalId: s.goalId,
+              startAt: new Date(s.startAt),
+              endAt: new Date(s.endAt),
+              status: "scheduled",
+              aiMotivationNote: `Tự động xếp từ ảnh đề bài môn ${freshSubject.name} — tập trung ${s.durationMinutes} phút cho "${s.taskTitle}"!`,
+              remindedAt: null,
+              rescheduleCount: 0,
+            }))
+          );
         }
       });
 
@@ -574,7 +571,7 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
   }
 
   // ===========================================================================
-  // CHẶNG 7A: Bóc ảnh Poster Sự kiện trường -> Mô phỏng What-If Dry-Run (không ghi bừa nếu hỏi thử)
+  // CHẶNG 7A: Bóc ảnh Poster Sự kiện trường -> Mô phỏng What-If Dry-Run (không ghi DB)
   // ===========================================================================
   let posterEventSimulation: WhatIfSimulationResult | null = null;
   const ce = analysis.campusEvent;
@@ -586,11 +583,15 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
     ce.startTime &&
     ce.endTime
   ) {
-    const pref = await getOrCreatePreferences();
-    const allFixed = db.select().from(fixedBlocks).all();
-    const allGoals = db.select().from(goals).all();
-    const allTasks = db.select().from(tasks).all();
-    const allSessions = db.select().from(studySessions).all();
+    const [pref, allFixed, allGoals, allTasks, allSessions] = await Promise.all(
+      [
+        getOrCreatePreferencesForWorkspace(db, ctx.workspaceId, ctx.userId),
+        listFixedBlocksByWorkspace(db, ctx.workspaceId),
+        listGoalsByWorkspace(db, ctx.workspaceId),
+        listTasksByWorkspace(db, ctx.workspaceId),
+        listSessionsByWorkspace(db, ctx.workspaceId),
+      ]
+    );
 
     const goalMap = new Map(allGoals.map((g) => [g.id, g]));
     const taskMap = new Map(allTasks.map((t) => [t.id, t]));
@@ -609,7 +610,7 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
         endTime: ce.endTime,
         location: ce.location ?? null,
       },
-      preferences: toSchedulerPreferences(pref),
+      preferences: toPgSchedulerPreferences(pref, ctx.timezone),
       fixedBlocks: allFixed,
       allSessions: allSessions.map((s) => ({
         id: s.id,
@@ -639,13 +640,10 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
     subject: freshSubject,
     createdNewSubject: target.createdNew,
     usedModelId,
+    fallbackUsed,
+    quota: quotaMeta,
     autoScheduledPlan,
     posterEventSimulation,
-    item: {
-      ...itemRow,
-      tags: analysis.tags ?? [],
-      capturedAt: itemRow.capturedAt.getTime(),
-      createdAt: itemRow.createdAt.getTime(),
-    },
+    item: toSubjectItemDTO(createdItem),
   };
 }

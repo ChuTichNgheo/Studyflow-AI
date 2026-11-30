@@ -1,11 +1,23 @@
-import crypto from "node:crypto";
 import { generateObject } from "ai";
-import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { subjectItems, subjects } from "@/db/schema";
-import { isApiKeyConfigured, withModelFallback } from "./provider";
-import { findOrCreateSubjectByName } from "./subject-vault";
+import { BRAND_CONFIG } from "@/config/brand";
+import type { PgDatabase } from "@/db/pg";
+import { ApiError, notFoundError } from "@/lib/http/errors";
+import {
+  createSubjectItemInWorkspace,
+  listSubjectItemsByWorkspace,
+} from "@/server/repositories/subject-items.repository";
+import {
+  findOrCreateSubjectByNameInWorkspace,
+  getSubjectByIdInWorkspace,
+} from "@/server/repositories/subjects.repository";
+import {
+  runGuardedAiExecution,
+  type GuardedAiContext,
+  type GuardedAiRuntime,
+  type QuotaMetaPayload,
+} from "@/server/services/ai-guard.service";
+import { withModelFallback } from "./provider";
 
 export const cramSheetSchema = z.object({
   title: z
@@ -13,7 +25,9 @@ export const cramSheetSchema = z.object({
     .describe("Tiêu đề đề cương ôn thi ngắn gọn cho môn học"),
   overview: z
     .string()
-    .describe("Tóm tắt tổng quan 2–3 câu về trọng tâm kiến thức của môn dựa trên kho dữ liệu đã lưu"),
+    .describe(
+      "Tóm tắt tổng quan 2–3 câu về trọng tâm kiến thức của môn dựa trên kho dữ liệu đã lưu"
+    ),
   keyFormulas: z
     .array(
       z.object({
@@ -29,7 +43,9 @@ export const cramSheetSchema = z.object({
       z.object({
         topic: z.string().describe("Tên chủ đề / chương / dạng bài"),
         summary: z.string().describe("Tóm tắt kiến thức cốt lõi"),
-        mustRemember: z.string().describe("Điểm hay ra thi / dễ mất điểm cần nhớ"),
+        mustRemember: z
+          .string()
+          .describe("Điểm hay ra thi / dễ mất điểm cần nhớ"),
       })
     )
     .min(1)
@@ -54,13 +70,20 @@ export interface CramSheetResult {
   subjectColor: string;
   sourceItemCount: number;
   usedModelId: string | null;
+  fallbackUsed?: boolean;
   cramSheet: CramSheetData;
   savedItemId: string | null;
+  quota?: QuotaMetaPayload | null;
 }
 
 function buildFallbackCramSheet(
   subjectName: string,
-  items: Array<{ title: string; aiSummary: string | null; note: string | null; category: string }>
+  items: Array<{
+    title: string;
+    aiSummary: string | null;
+    note: string | null;
+    category: string;
+  }>
 ): CramSheetData {
   const topics = items.slice(0, 5).map((item) => ({
     topic: item.title,
@@ -88,7 +111,8 @@ function buildFallbackCramSheet(
             {
               topic: `Kiến thức trọng tâm môn ${subjectName}`,
               summary: "Rà soát lại giáo trình, slide và bài tập trên lớp.",
-              mustRemember: "Ưu tiên các dạng bài giảng viên nhấn mạnh nhiều lần.",
+              mustRemember:
+                "Ưu tiên các dạng bài giảng viên nhấn mạnh nhiều lần.",
             },
           ],
     practiceChecklist: [
@@ -98,7 +122,7 @@ function buildFallbackCramSheet(
     ],
     examTips: [
       "Tập trung 80% thời gian vào các dạng bài từng xuất hiện trên bảng và bài kiểm tra quá trình.",
-      "Chia nhỏ thành các phiên 60 phút trên StudyFlow AI thay vì học dồn xuyên đêm.",
+      `Chia nhỏ thành các phiên 60 phút trên ${BRAND_CONFIG.appName} thay vì học dồn xuyên đêm.`,
     ],
   };
 }
@@ -118,65 +142,78 @@ export function cramSheetToMarkdownSummary(sheet: CramSheetData): string {
   }`;
 }
 
-export async function generateCramSheetForSubject(params: {
-  subjectId?: string;
-  subjectName?: string;
-  saveToVault?: boolean;
-}): Promise<CramSheetResult> {
+export async function generateCramSheetForSubject(
+  db: PgDatabase,
+  ctx: GuardedAiContext,
+  params: {
+    subjectId?: string;
+    subjectName?: string;
+    saveToVault?: boolean;
+    existingRuntime?: GuardedAiRuntime;
+    skipQuota?: boolean;
+  }
+): Promise<CramSheetResult> {
   let subject = params.subjectId
-    ? db
-        .select()
-        .from(subjects)
-        .where(eq(subjects.id, params.subjectId))
-        .get()
-    : undefined;
+    ? await getSubjectByIdInWorkspace(db, ctx.workspaceId, params.subjectId)
+    : null;
 
   if (!subject && params.subjectName) {
-    subject = findOrCreateSubjectByName(params.subjectName).subject;
+    const found = await findOrCreateSubjectByNameInWorkspace(
+      db,
+      ctx.workspaceId,
+      ctx.userId,
+      params.subjectName
+    );
+    subject = found.subject;
   }
 
   if (!subject) {
-    throw new Error("Không tìm thấy môn học để tổng hợp đề cương.");
+    throw notFoundError("Không tìm thấy môn học để tổng hợp đề cương.");
   }
 
-  const items = db
-    .select()
-    .from(subjectItems)
-    .where(eq(subjectItems.subjectId, subject.id))
-    .orderBy(desc(subjectItems.capturedAt))
-    .all();
+  const items = await listSubjectItemsByWorkspace(db, ctx.workspaceId, {
+    subjectId: subject.id,
+  });
 
   let cramSheet = buildFallbackCramSheet(subject.name, items);
   let usedModelId: string | null = null;
+  let fallbackUsed = false;
+  let quotaMeta: QuotaMetaPayload | null = null;
 
-  if (isApiKeyConfigured()) {
-    try {
-      const vaultContext =
-        items.length > 0
-          ? items
-              .slice(0, 20)
-              .map(
-                (it, idx) =>
-                  `${idx + 1}. [${it.category}] ${it.title}${
-                    it.scoreValue ? ` (Điểm: ${it.scoreValue})` : ""
-                  }\n   - Tóm tắt AI từ ảnh/nội dung: ${it.aiSummary || "Không có"}\n   - Ghi chú SV: ${it.note || "Không có"}`
-              )
-              .join("\n")
-          : "(Sinh viên chưa lưu ảnh bảng nào cho môn này — hãy tạo bộ đề cương khung súc tích theo tên môn học đại học tại Việt Nam.)";
+  try {
+    const vaultContext =
+      items.length > 0
+        ? items
+            .slice(0, 20)
+            .map(
+              (it, idx) =>
+                `${idx + 1}. [${it.category}] ${it.title}${
+                  it.scoreValue ? ` (Điểm: ${it.scoreValue})` : ""
+                }\n   - Tóm tắt AI từ ảnh/nội dung: ${it.aiSummary || "Không có"}\n   - Ghi chú SV: ${it.note || "Không có"}`
+            )
+            .join("\n")
+        : "(Sinh viên chưa lưu ảnh bảng nào cho môn này — hãy tạo bộ đề cương khung súc tích theo tên môn học đại học tại Việt Nam.)";
 
-      const { result, usedModelId: modelId } = await withModelFallback(
-        ["deep", "fallback", "primary", "fast"],
-        async (model, _id, _tier, abortSignal) =>
-          generateObject({
-            model,
-            schema: cramSheetSchema,
-            maxRetries: 0,
-            abortSignal,
-            temperature: 0.25,
-            prompt: `Bạn là trợ giảng xuất sắc giúp sinh viên ĐH Lạc Hồng (LHU) ôn thi cấp tốc hiệu quả.
+    const guarded = await runGuardedAiExecution(db, ctx, {
+      actionType: "brief_generation",
+      quotaBucket: "ai_credits_monthly",
+      skipQuota: params.skipQuota,
+      skipRateLimit: Boolean(params.existingRuntime),
+      existingRuntime: params.existingRuntime,
+      execute: (runtime) =>
+        withModelFallback(
+          ["deep", "fallback", "primary", "fast"],
+          async (model, _id, _tier, abortSignal) =>
+            generateObject({
+              model,
+              schema: cramSheetSchema,
+              maxRetries: 0,
+              abortSignal,
+              temperature: 0.25,
+              prompt: `Bạn là trợ giảng xuất sắc giúp sinh viên ${BRAND_CONFIG.defaultInstitution} ôn thi cấp tốc hiệu quả.
 Hãy tổng hợp **Đề cương ôn thi cô đọng (Cram Sheet)** bằng tiếng Việt cho môn **${subject.name}**${
-              subject.notes ? ` (Ghi chú môn: ${subject.notes})` : ""
-            }.
+                subject.notes ? ` (Ghi chú môn: ${subject.notes})` : ""
+              }.
 
 Dữ liệu thật sinh viên đã chụp ảnh bảng, bài lên bảng lấy điểm cộng, bài tập và ghi chú trong suốt học kỳ:
 ${vaultContext}
@@ -184,39 +221,50 @@ ${vaultContext}
 Yêu cầu:
 - Ưu tiên khai thác tối đa các nội dung/công thức/dạng bài có trong dữ liệu đã lưu ở trên (đặc biệt các mục \`bonus_point\` và \`board_note\` vì đó là bài giảng viên cho làm trực tiếp trên lớp!).
 - Trình bày súc tích, dễ thuộc, có tính thực chiến cao để sinh viên đọc nhanh trước khi thi.`,
-          }),
-        { timeoutMs: 22_000 }
-      );
+            }),
+          {
+            timeoutMs: 22_000,
+            apiKey: runtime.apiKey,
+            keySource: runtime.keySource,
+          }
+        ),
+    });
 
-      cramSheet = result.object;
-      usedModelId = modelId;
-    } catch (err) {
-      console.warn(
-        "[StudyFlow AI] Cram sheet fallback to deterministic:",
-        err instanceof Error ? err.message : err
-      );
+    cramSheet = guarded.result.object;
+    usedModelId = guarded.usedModelId;
+    fallbackUsed = guarded.fallbackUsed;
+    quotaMeta = guarded.quota;
+  } catch (err) {
+    if (
+      err instanceof ApiError &&
+      (err.code === "QUOTA_EXCEEDED" || err.code === "RATE_LIMITED")
+    ) {
+      throw err;
     }
+    console.warn(
+      "[StudyFlow AI] Cram sheet fallback to deterministic:",
+      err instanceof Error ? err.message : err
+    );
   }
 
   let savedItemId: string | null = null;
   if (params.saveToVault) {
-    const now = new Date();
-    savedItemId = crypto.randomUUID();
-    db.insert(subjectItems)
-      .values({
-        id: savedItemId,
+    const saved = await createSubjectItemInWorkspace(
+      db,
+      ctx.workspaceId,
+      ctx.userId,
+      {
         subjectId: subject.id,
         category: "resource",
         title: cramSheet.title,
         note: `Tổng hợp tự động từ ${items.length} minh chứng đã lưu.`,
         aiSummary: cramSheetToMarkdownSummary(cramSheet).slice(0, 1200),
         scoreValue: null,
-        tagsJson: JSON.stringify(["đề cương", "ôn thi", "ai cram sheet"]),
-        imagePath: null,
-        capturedAt: now,
-        createdAt: now,
-      })
-      .run();
+        tags: ["đề cương", "ôn thi", "ai cram sheet"],
+        assetKey: null,
+      }
+    );
+    savedItemId = saved.id;
   }
 
   return {
@@ -225,7 +273,9 @@ Yêu cầu:
     subjectColor: subject.color,
     sourceItemCount: items.length,
     usedModelId,
+    fallbackUsed,
     cramSheet,
     savedItemId,
+    quota: quotaMeta,
   };
 }

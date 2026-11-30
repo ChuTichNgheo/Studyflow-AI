@@ -1,34 +1,212 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+ * StudyFlow AI — 2026 Precision Utility & Calm SaaS Design Tokens
+ * Light: Warm Paper (#F9F9F8) · Dark: Deep Zinc (#09090B → #111114 → #18181C)
+ * Persona-Adaptive Accents (no generic AI-purple, keeps Orange/Rose for Panic)
+ * ============================================================================ */
 
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --background: #f9f9f8;
+  --foreground: #18181b;
   --card: #ffffff;
-  --card-foreground: #0f172a;
-  --primary: #2563eb;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --muted: #f2f2ef;
+  --muted-foreground: #52525b;
+  --border: #e5e5e0;
+  --ring: rgba(15, 118, 110, 0.28);
+
+  /* Default Persona Accent: student (Deep Teal) */
+  --primary: #0f766e;
+  --primary-hover: #115e59;
   --primary-foreground: #ffffff;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  --border: #e2e8f0;
+  --accent-soft: #f0fdfa;
+  --accent-border: #99f6e4;
+  --accent-text: #0f766e;
+
   --radius: 0.75rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #020617;
-    --foreground: #f8fafc;
-    --card: #0f172a;
-    --card-foreground: #f8fafc;
-    --primary: #3b82f6;
-    --primary-foreground: #ffffff;
-    --muted: #1e293b;
-    --muted-foreground: #94a3b8;
-    --border: #1e293b;
-  }
+.dark {
+  --background: #09090b;
+  --foreground: #fafafa;
+  --card: #111114;
+  --card-foreground: #fafafa;
+  --popover: #18181c;
+  --muted: #18181c;
+  --muted-foreground: #a1a1aa;
+  --border: rgba(255, 255, 255, 0.08);
+  --ring: rgba(45, 212, 191, 0.28);
+
+  /* Default Persona Accent (Dark): student (Crisp Teal) */
+  --primary: #14b8a6;
+  --primary-hover: #0d9488;
+  --primary-foreground: #042f2e;
+  --accent-soft: rgba(20, 184, 166, 0.12);
+  --accent-border: rgba(45, 212, 191, 0.28);
+  --accent-text: #5eead4;
+}
+
+/* Persona-Adaptive Accent Overrides */
+:root[data-persona="student"] {
+  --primary: #0f766e;
+  --primary-hover: #115e59;
+  --primary-foreground: #ffffff;
+  --accent-soft: #f0fdfa;
+  --accent-border: #99f6e4;
+  --accent-text: #0f766e;
+  --ring: rgba(15, 118, 110, 0.28);
+}
+
+.dark[data-persona="student"] {
+  --primary: #14b8a6;
+  --primary-hover: #0d9488;
+  --primary-foreground: #042f2e;
+  --accent-soft: rgba(20, 184, 166, 0.12);
+  --accent-border: rgba(45, 212, 191, 0.28);
+  --accent-text: #5eead4;
+  --ring: rgba(45, 212, 191, 0.28);
+}
+
+:root[data-persona="educator"] {
+  --primary: #15803d;
+  --primary-hover: #166534;
+  --primary-foreground: #ffffff;
+  --accent-soft: #f0fdf4;
+  --accent-border: #bbf7d0;
+  --accent-text: #15803d;
+  --ring: rgba(21, 128, 61, 0.25);
+}
+
+.dark[data-persona="educator"] {
+  --primary: #22c55e;
+  --primary-hover: #16a34a;
+  --primary-foreground: #052e16;
+  --accent-soft: rgba(34, 197, 94, 0.12);
+  --accent-border: rgba(74, 222, 128, 0.28);
+  --accent-text: #86efac;
+  --ring: rgba(74, 222, 128, 0.28);
+}
+
+:root[data-persona="pro"] {
+  --primary: #18181b;
+  --primary-hover: #27272a;
+  --primary-foreground: #fafafa;
+  --accent-soft: #f4f4f5;
+  --accent-border: #d4d4d8;
+  --accent-text: #18181b;
+  --ring: rgba(24, 24, 27, 0.22);
+}
+
+.dark[data-persona="pro"] {
+  --primary: #e4e4e7;
+  --primary-hover: #ffffff;
+  --primary-foreground: #09090b;
+  --accent-soft: rgba(244, 244, 245, 0.08);
+  --accent-border: rgba(244, 244, 245, 0.2);
+  --accent-text: #f4f4f5;
+  --ring: rgba(244, 244, 245, 0.25);
+}
+
+:root[data-persona="team"] {
+  --primary: #0284c7;
+  --primary-hover: #0369a1;
+  --primary-foreground: #ffffff;
+  --accent-soft: #f0f9ff;
+  --accent-border: #bae6fd;
+  --accent-text: #0369a1;
+  --ring: rgba(2, 132, 199, 0.28);
+}
+
+.dark[data-persona="team"] {
+  --primary: #38bdf8;
+  --primary-hover: #0ea5e9;
+  --primary-foreground: #082f49;
+  --accent-soft: rgba(56, 189, 248, 0.12);
+  --accent-border: rgba(56, 189, 248, 0.28);
+  --accent-text: #7dd3fc;
+  --ring: rgba(56, 189, 248, 0.28);
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 body {
   background-color: var(--background);
   color: var(--foreground);
-  font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-family: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Precision numeric alignment for schedules, GPA, ĐRL, timers */
+.font-mono,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle 2026 editorial dot-grid pattern (used on Login showcase panel) */
+.bg-editorial-dots {
+  background-image: radial-gradient(rgba(24, 24, 27, 0.09) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.dark .bg-editorial-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* AI-Native Thinking Shimmer Pill */
+@keyframes ai-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.ai-thinking-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--muted) 0%,
+    var(--accent-soft) 50%,
+    var(--muted) 100%
+  );
+  background-size: 200% 100%;
+  animation: ai-shimmer 2.1s ease-in-out infinite;
+}
+
+/* Refined minimalist scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(113, 113, 122, 0.28) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(113, 113, 122, 0.26);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(113, 113, 122, 0.45);
+}
+
+@media print {
+  body {
+    background-color: #ffffff !important;
+    color: #18181b !important;
+  }
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ClockAlert, Loader2, RefreshCw, X } from "lucide-react";
+import { apiFetch } from "@/lib/http/api-client";
 import type { SessionDTO } from "@/types/studyflow";
 
 interface MissedSessionsBannerProps {
@@ -43,21 +44,23 @@ export function MissedSessionsBanner({
   const handleAutoRescue = async () => {
     setBusy(true);
     try {
-      const res = await fetch("/api/schedule/reschedule", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          preset: "missed_only",
-          reason: "Tự động xếp bù các phiên học bị lỡ (Missed Auto-Catch)",
-          logToChat: true,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Không thể xếp lại phiên lỡ.");
+      const data = await apiFetch<{ cancelledCount: number; createdCount: number }>(
+        "/api/schedule/reschedule",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            preset: "missed_only",
+            reason: "Tự động xếp bù các phiên học bị lỡ (Missed Auto-Catch)",
+            logToChat: true,
+          }),
+          fallbackErrorMessage: "Không thể xếp lại phiên lỡ.",
+        }
+      );
 
       const msg =
-        json.cancelledCount > 0
-          ? `Đã tự động cứu ${json.cancelledCount} phiên bị lỡ sang ${json.createdCount} khung giờ trống mới (0% trùng)!`
+        data.cancelledCount > 0
+          ? `Đã tự động cứu ${data.cancelledCount} phiên bị lỡ sang ${data.createdCount} khung giờ trống mới (0% trùng)!`
           : "Các phiên đã được đồng bộ gọn gàng!";
       await onRescued(msg);
     } finally {

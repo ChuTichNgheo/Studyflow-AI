@@ -24,6 +24,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { usePersona } from "@/components/persona/PersonaProvider";
+import { apiFetch } from "@/lib/http/api-client";
 import { toVNDateParts } from "@/lib/scheduler/timezone";
 import type { CramSheetResult } from "@/lib/ai/cram-sheet";
 import { computeDrlSummary, isDrlSubjectName } from "@/lib/subjects/drl";
@@ -117,6 +119,7 @@ export function SubjectsWorkspace({
   onOpenLightbox,
   onNotifyToast,
 }: SubjectsWorkspaceProps) {
+  const persona = usePersona();
   const [globalSearch, setGlobalSearch] = useState("");
   const [innerSearch, setInnerSearch] = useState("");
   const [selectedSemester, setSelectedSemester] = useState<string>("all");
@@ -163,14 +166,15 @@ export function SubjectsWorkspace({
     setCramError(null);
     setCramData(null);
     try {
-      const res = await fetch(`/api/subjects/${subjectId}/cram-sheet`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ saveToVault: false }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Không thể tổng hợp đề cương.");
-      setCramData(json as CramSheetResult);
+      const json = await apiFetch<CramSheetResult>(
+        `/api/subjects/${subjectId}/cram-sheet`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ saveToVault: false }),
+        }
+      );
+      setCramData(json);
     } catch (err) {
       setCramError(err instanceof Error ? err.message : "Lỗi tạo đề cương.");
     } finally {
@@ -282,16 +286,17 @@ export function SubjectsWorkspace({
   const handleSyncFromTkb = async () => {
     setSyncingTkb(true);
     try {
-      const res = await fetch("/api/subjects", {
+      const data = await apiFetch<{ message: string }>("/api/subjects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "sync_from_timetable" }),
       });
-      const json = await res.json();
-      if (res.ok) {
-        await onRefreshSubjects();
-        onNotifyToast(json.message);
-      }
+      await onRefreshSubjects();
+      onNotifyToast(data.message);
+    } catch (err) {
+      onNotifyToast(
+        err instanceof Error ? err.message : "Không thể đồng bộ từ TKB."
+      );
     } finally {
       setSyncingTkb(false);
     }
@@ -300,16 +305,17 @@ export function SubjectsWorkspace({
   const handleArchiveSemester = async (semester: string) => {
     setArchivingSemester(true);
     try {
-      const res = await fetch("/api/subjects", {
+      const data = await apiFetch<{ message: string }>("/api/subjects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "archive_semester", semester }),
       });
-      const json = await res.json();
-      if (res.ok) {
-        await onRefreshSubjects();
-        onNotifyToast(json.message);
-      }
+      await onRefreshSubjects();
+      onNotifyToast(data.message);
+    } catch (err) {
+      onNotifyToast(
+        err instanceof Error ? err.message : "Không thể kết thúc học kỳ."
+      );
     } finally {
       setArchivingSemester(false);
     }
@@ -327,7 +333,7 @@ export function SubjectsWorkspace({
 
     setSavingFinalScore(true);
     try {
-      const res = await fetch(`/api/subjects/${selectedSubject.id}`, {
+      await apiFetch(`/api/subjects/${selectedSubject.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -335,18 +341,20 @@ export function SubjectsWorkspace({
           status: parsed !== null ? "completed" : "active",
         }),
       });
-      if (res.ok) {
-        await onRefreshSubjects();
-        setEditingFinalScore(false);
-        if (parsed !== null) {
-          const conv = score10ToGrade4(parsed);
-          onNotifyToast(
-            `Đã chốt điểm ${selectedSubject.name}: ${parsed}/10 (${conv.letter} · ${conv.gpa4.toFixed(1)}/4.0)!`
-          );
-        } else {
-          onNotifyToast(`Đã mở lại trạng thái Đang học cho ${selectedSubject.name}.`);
-        }
+      await onRefreshSubjects();
+      setEditingFinalScore(false);
+      if (parsed !== null) {
+        const conv = score10ToGrade4(parsed);
+        onNotifyToast(
+          `Đã chốt điểm ${selectedSubject.name}: ${parsed}/10 (${conv.letter} · ${conv.gpa4.toFixed(1)}/4.0)!`
+        );
+      } else {
+        onNotifyToast(`Đã mở lại trạng thái Đang học cho ${selectedSubject.name}.`);
       }
+    } catch (err) {
+      onNotifyToast(
+        err instanceof Error ? err.message : "Không thể cập nhật điểm môn học."
+      );
     } finally {
       setSavingFinalScore(false);
     }
@@ -357,42 +365,50 @@ export function SubjectsWorkspace({
     if (!newName.trim()) return;
     setSavingSubject(true);
     try {
-      const res = await fetch("/api/subjects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "create",
-          name: newName.trim(),
-          lecturer: newLecturer.trim() || null,
-          room: newRoom.trim() || null,
-          credits: newCredits ? Number(newCredits) : 3,
-          semester: newSemester,
-          categoryGroup: newCategoryGroup,
-          notes: newNotes.trim() || null,
-        }),
-      });
-      const json = await res.json();
-      if (res.ok) {
-        await onRefreshSubjects();
-        onSelectSubjectId(json.subject.id);
-        setNewName("");
-        setNewLecturer("");
-        setNewRoom("");
-        setNewNotes("");
-        setAddSubjectOpen(false);
-        onNotifyToast(`Đã thêm môn "${json.subject.name}"!`);
-      }
+      const data = await apiFetch<{ subject: { id: string; name: string } }>(
+        "/api/subjects",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "create",
+            name: newName.trim(),
+            lecturer: newLecturer.trim() || null,
+            room: newRoom.trim() || null,
+            credits: newCredits ? Number(newCredits) : 3,
+            semester: newSemester,
+            categoryGroup: newCategoryGroup,
+            notes: newNotes.trim() || null,
+          }),
+        }
+      );
+      await onRefreshSubjects();
+      onSelectSubjectId(data.subject.id);
+      setNewName("");
+      setNewLecturer("");
+      setNewRoom("");
+      setNewNotes("");
+      setAddSubjectOpen(false);
+      onNotifyToast(`Đã thêm môn "${data.subject.name}"!`);
+    } catch (err) {
+      onNotifyToast(
+        err instanceof Error ? err.message : "Không thể tạo môn học."
+      );
     } finally {
       setSavingSubject(false);
     }
   };
 
   const handleDeleteSubject = async (subj: SubjectDTO) => {
-    const res = await fetch(`/api/subjects/${subj.id}`, { method: "DELETE" });
-    if (res.ok) {
+    try {
+      await apiFetch(`/api/subjects/${subj.id}`, { method: "DELETE" });
       if (selectedSubjectId === subj.id) onSelectSubjectId(null);
       await onRefreshSubjects();
       onNotifyToast(`Đã xóa môn "${subj.name}".`);
+    } catch (err) {
+      onNotifyToast(
+        err instanceof Error ? err.message : "Không thể xóa môn học."
+      );
     }
   };
 
@@ -409,6 +425,10 @@ export function SubjectsWorkspace({
   const handlePickItemImage = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
+    if (f.size > 5 * 1024 * 1024) {
+      onNotifyToast("Ảnh quá lớn (tối đa 5MB). Vui lòng chọn ảnh nhẹ hơn.");
+      return;
+    }
     setItemFile(f);
     setItemPreviewUrl(URL.createObjectURL(f));
   };
@@ -419,7 +439,6 @@ export function SubjectsWorkspace({
     setSavingItem(true);
 
     try {
-      let res: Response;
       if (itemFile) {
         const fd = new FormData();
         fd.append("file", itemFile);
@@ -428,9 +447,9 @@ export function SubjectsWorkspace({
         if (itemTitle.trim()) fd.append("title", itemTitle.trim());
         if (itemScore.trim()) fd.append("scoreValue", itemScore.trim());
         if (itemNote.trim()) fd.append("note", itemNote.trim());
-        res = await fetch("/api/subjects/items", { method: "POST", body: fd });
+        await apiFetch("/api/subjects/items", { method: "POST", body: fd });
       } else {
-        res = await fetch("/api/subjects/items", {
+        await apiFetch("/api/subjects/items", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -443,27 +462,33 @@ export function SubjectsWorkspace({
         });
       }
 
-      if (res.ok) {
-        await onRefreshSubjects();
-        setAddItemOpen(false);
-        onNotifyToast(
-          itemFile
-            ? `Đã lưu ảnh vào môn ${selectedSubject.name}!`
-            : `Đã lưu ghi chú vào môn ${selectedSubject.name}!`
-        );
-      }
+      await onRefreshSubjects();
+      setAddItemOpen(false);
+      onNotifyToast(
+        itemFile
+          ? `Đã lưu ảnh vào môn ${selectedSubject.name}!`
+          : `Đã lưu ghi chú vào môn ${selectedSubject.name}!`
+      );
+    } catch (err) {
+      onNotifyToast(
+        err instanceof Error ? err.message : "Không thể lưu mục mới."
+      );
     } finally {
       setSavingItem(false);
     }
   };
 
   const handleDeleteItem = async (itemId: string) => {
-    const res = await fetch(`/api/subjects/items/${itemId}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
+    try {
+      await apiFetch(`/api/subjects/items/${itemId}`, {
+        method: "DELETE",
+      });
       await onRefreshSubjects();
       onNotifyToast("Đã xóa mục khỏi kho môn học.");
+    } catch (err) {
+      onNotifyToast(
+        err instanceof Error ? err.message : "Không thể xóa mục đã lưu."
+      );
     }
   };
 
@@ -579,31 +604,33 @@ export function SubjectsWorkspace({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Chọn môn học
+                {persona.subjects.sectionTitle}
               </h2>
               <p className="text-xs text-slate-500">
-                Mọi ảnh điểm cộng, bài trên bảng và ghi chú được AI tự phân vào đúng môn — bấm vào môn để mở kho.
+                {persona.subjects.sectionSubtitle}
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={syncingTkb}
-                onClick={handleSyncFromTkb}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${syncingTkb ? "animate-spin" : ""}`}
-                />
-                Đồng bộ TKB
-              </button>
+              {persona.modules.showTimetableOcr && (
+                <button
+                  type="button"
+                  disabled={syncingTkb}
+                  onClick={handleSyncFromTkb}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${syncingTkb ? "animate-spin" : ""}`}
+                  />
+                  {persona.subjects.syncButtonLabel}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setAddSubjectOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-violet-600 dark:hover:bg-violet-700"
               >
                 <Plus className="h-3.5 w-3.5" />
-                Thêm môn
+                {persona.subjects.addButtonLabel}
               </button>
             </div>
           </div>
@@ -614,7 +641,7 @@ export function SubjectsWorkspace({
               type="text"
               value={globalSearch}
               onChange={(e) => setGlobalSearch(e.target.value)}
-              placeholder="Tìm nhanh xuyên tất cả môn (VD: tích phân, điểm cộng)..."
+              placeholder={persona.subjects.searchPlaceholder}
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-8 text-xs focus:border-violet-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/60"
             />
             {globalSearch && (
@@ -630,8 +657,11 @@ export function SubjectsWorkspace({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
-          {/* Compact 4-Year GPA & Graduation Credits Bar (Phase 8B) */}
+          {/* Compact 4-Year GPA & Graduation Credits Bar (enabled via persona.modules) */}
+          {(persona.modules.showGpaTracker || persona.modules.showSemesterFilter) && (
           <div className="rounded-2xl border border-blue-200/80 bg-white px-4 py-3 shadow-2xs dark:border-blue-900/60 dark:bg-slate-900">
+            {persona.modules.showGpaTracker && (
+              <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="inline-flex items-center gap-1.5 font-extrabold text-blue-700 dark:text-blue-300">
@@ -682,9 +712,11 @@ export function SubjectsWorkspace({
                 style={{ width: `${fourYearSummary.progressPercent}%` }}
               />
             </div>
+              </>
+            )}
 
             {/* Semester Filter Pills + 1-click Kết thúc kỳ */}
-            {availableSemesters.length > 0 && (
+            {persona.modules.showSemesterFilter && availableSemesters.length > 0 && (
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
                 <div className="flex flex-wrap items-center gap-1">
                   <button
@@ -736,6 +768,7 @@ export function SubjectsWorkspace({
               </div>
             )}
           </div>
+          )}
 
           {globalSearch.trim() ? (
             <div className="space-y-3">
@@ -757,9 +790,9 @@ export function SubjectsWorkspace({
           ) : subjects.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-white px-6 py-14 text-center dark:border-slate-800 dark:bg-slate-900">
               <BookOpen className="mb-3 h-10 w-10 text-slate-300" />
-              <p className="text-sm font-bold">Chưa có môn học nào</p>
+              <p className="text-sm font-bold">{persona.subjects.emptyTitle}</p>
               <p className="mt-1 max-w-xs text-xs text-slate-500">
-                Bấm “Đồng bộ TKB” hoặc quăng thẳng 1 ảnh bài học vào Chat AI — hệ thống tự tạo môn cho bạn.
+                {persona.subjects.emptyDescription}
               </p>
             </div>
           ) : (
@@ -874,7 +907,7 @@ export function SubjectsWorkspace({
               className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
             >
               <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-                <h3 className="text-sm font-bold">Thêm Môn học mới</h3>
+                <h3 className="text-sm font-bold">{persona.subjects.addButtonLabel}</h3>
                 <button
                   type="button"
                   onClick={() => setAddSubjectOpen(false)}
@@ -885,35 +918,41 @@ export function SubjectsWorkspace({
               </div>
               <div className="space-y-3 p-5 text-xs">
                 <label className="block space-y-1">
-                  <span className="font-semibold">Tên môn học *</span>
+                  <span className="font-semibold">
+                    Tên {persona.subjects.entitySingular.toLowerCase()} *
+                  </span>
                   <input
                     type="text"
                     required
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
-                    placeholder="VD: Toán cao cấp 1 / Mạng máy tính"
+                    placeholder={`Nhập tên ${persona.subjects.entitySingular.toLowerCase()}...`}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-violet-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                   />
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
                   <label className="block space-y-1">
-                    <span className="font-semibold">Giảng viên</span>
+                    <span className="font-semibold">
+                      {persona.subjects.lecturerFieldLabel}
+                    </span>
                     <input
                       type="text"
                       value={newLecturer}
                       onChange={(e) => setNewLecturer(e.target.value)}
-                      placeholder="VD: Thầy Hùng"
+                      placeholder={persona.subjects.lecturerPlaceholder}
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="font-semibold">Phòng / Tín chỉ</span>
+                    <span className="font-semibold">
+                      {persona.subjects.roomFieldLabel} / {persona.subjects.creditsFieldLabel}
+                    </span>
                     <div className="flex gap-1.5">
                       <input
                         type="text"
                         value={newRoom}
                         onChange={(e) => setNewRoom(e.target.value)}
-                        placeholder="B204"
+                        placeholder={persona.subjects.roomPlaceholder}
                         className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
                       />
                       <input
@@ -927,6 +966,7 @@ export function SubjectsWorkspace({
                     </div>
                   </label>
                 </div>
+                {persona.modules.showSemesterFilter && (
                 <div className="grid grid-cols-2 gap-2.5">
                   <label className="block space-y-1">
                     <span className="font-semibold">Học kỳ (Lộ trình 4 năm)</span>
@@ -961,6 +1001,7 @@ export function SubjectsWorkspace({
                     </select>
                   </label>
                 </div>
+                )}
                 <label className="block space-y-1">
                   <span className="font-semibold">Ghi chú môn</span>
                   <textarea
@@ -1036,15 +1077,17 @@ export function SubjectsWorkspace({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void handleOpenCramSheet(selectedSubject.id)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-900 dark:bg-violet-950/60 dark:text-violet-300"
-              title="Tổng hợp đề cương ôn thi từ toàn bộ ảnh bảng & điểm cộng của môn này"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Đề cương ôn thi
-            </button>
+            {persona.modules.showCramSheet && (
+              <button
+                type="button"
+                onClick={() => void handleOpenCramSheet(selectedSubject.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-900 dark:bg-violet-950/60 dark:text-violet-300"
+                title="Tổng hợp đề cương ôn thi từ toàn bộ ảnh bảng & ghi chú đã lưu"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {persona.subjects.cramButtonLabel}
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -1349,7 +1392,7 @@ export function SubjectsWorkspace({
                       Chọn ảnh chụp bảng / điểm cộng (tùy chọn)
                     </span>
                     <span className="mt-0.5 text-[11px] text-slate-400">
-                      AI Vision tự đọc nội dung & công thức trong ảnh
+                      PNG, JPG, WEBP ≤ 5MB · Tự nén WebP ≤ 400KB & AI Vision đọc nội dung
                     </span>
                   </>
                 )}

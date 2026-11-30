@@ -19,6 +19,8 @@ import {
   Trophy,
   X,
 } from "lucide-react";
+import { usePersona } from "@/components/persona/PersonaProvider";
+import { apiFetch } from "@/lib/http/api-client";
 import { getVNDateString, toVNDateParts } from "@/lib/scheduler/timezone";
 import { extractCommunityServicePointsFromItems } from "@/lib/graduation/readiness";
 import { computeDrlSummary } from "@/lib/subjects/drl";
@@ -52,6 +54,7 @@ export function ActivitiesWorkspace({
   onOpenLightbox,
   onNotifyToast,
 }: ActivitiesWorkspaceProps) {
+  const persona = usePersona();
   const [todayVN, setTodayVN] = useState<string>("");
   const [filterMode, setFilterMode] = useState<"all" | "with_photo" | "missing_photo">("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -136,7 +139,7 @@ export function ActivitiesWorkspace({
 
   const openAddModal = (prefill?: { title?: string; points?: string; note?: string }) => {
     setActTitle(prefill?.title ?? "");
-    setActPoints(prefill?.points ?? "+5 ĐRL");
+    setActPoints(prefill?.points ?? persona.activities.defaultPointsValue);
     setActNote(prefill?.note ?? "");
     setActFile(null);
     setActPreviewUrl(null);
@@ -146,13 +149,17 @@ export function ActivitiesWorkspace({
   const handlePickFile = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
+    if (f.size > 5 * 1024 * 1024) {
+      onNotifyToast("Ảnh quá lớn (tối đa 5MB). Vui lòng chọn ảnh nhẹ hơn.");
+      return;
+    }
     setActFile(f);
     setActPreviewUrl(URL.createObjectURL(f));
   };
 
   const ensureDrlSubjectId = async (): Promise<string> => {
     if (drlSubject?.id) return drlSubject.id;
-    const res = await fetch("/api/subjects", {
+    const data = await apiFetch<{ subject?: { id?: string } }>("/api/subjects", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -160,12 +167,12 @@ export function ActivitiesWorkspace({
         name: "Hoạt động & Điểm rèn luyện",
         notes: "Kho lưu trữ minh chứng hoạt động ngoại khóa, hội thảo, CLB và Điểm Rèn Luyện suốt 4 năm đại học.",
       }),
+      fallbackErrorMessage: "Không thể khởi tạo kho Hoạt động.",
     });
-    const json = await res.json();
-    if (!res.ok || !json.subject?.id) {
-      throw new Error(json.error || "Không thể khởi tạo kho Hoạt động.");
+    if (!data.subject?.id) {
+      throw new Error("Không thể khởi tạo kho Hoạt động.");
     }
-    return String(json.subject.id);
+    return String(data.subject.id);
   };
 
   const handleSaveActivity = async (e: FormEvent) => {
@@ -175,7 +182,6 @@ export function ActivitiesWorkspace({
     try {
       const subjectId = await ensureDrlSubjectId();
 
-      let res: Response;
       if (actFile) {
         const fd = new FormData();
         fd.append("file", actFile);
@@ -184,9 +190,9 @@ export function ActivitiesWorkspace({
         if (actTitle.trim()) fd.append("title", actTitle.trim());
         if (actPoints.trim()) fd.append("scoreValue", actPoints.trim());
         if (actNote.trim()) fd.append("note", actNote.trim());
-        res = await fetch("/api/subjects/items", { method: "POST", body: fd });
+        await apiFetch("/api/subjects/items", { method: "POST", body: fd });
       } else {
-        res = await fetch("/api/subjects/items", {
+        await apiFetch("/api/subjects/items", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -200,14 +206,9 @@ export function ActivitiesWorkspace({
         });
       }
 
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || "Không thể lưu hoạt động.");
-      }
-
       await onRefreshSubjects();
       setModalOpen(false);
-      onNotifyToast("Đã lưu hoạt động & cập nhật Điểm Rèn Luyện!");
+      onNotifyToast(persona.activities.savedToast);
     } catch (err) {
       onNotifyToast(err instanceof Error ? err.message : "Lỗi khi lưu hoạt động.");
     } finally {
@@ -216,12 +217,16 @@ export function ActivitiesWorkspace({
   };
 
   const handleDeleteItem = async (item: SubjectItemDTO) => {
-    const res = await fetch(`/api/subjects/items/${item.id}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
+    try {
+      await apiFetch(`/api/subjects/items/${item.id}`, {
+        method: "DELETE",
+      });
       await onRefreshSubjects();
       onNotifyToast(`Đã xóa hoạt động "${item.title}".`);
+    } catch (err) {
+      onNotifyToast(
+        err instanceof Error ? err.message : "Không thể xóa hoạt động."
+      );
     }
   };
 
@@ -233,10 +238,10 @@ export function ActivitiesWorkspace({
           <div>
             <h2 className="flex items-center gap-2 text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
               <Trophy className="h-4.5 w-4.5 text-amber-500" />
-              Hoạt động & Điểm Rèn Luyện
+              {persona.activities.sectionTitle}
             </h2>
             <p className="text-[11px] text-slate-500">
-              Quản lý sự kiện trường, CLB, tình nguyện và ảnh check-in minh chứng ĐRL xuyên suốt 4 năm
+              {persona.activities.sectionSubtitle}
             </p>
           </div>
 
@@ -245,7 +250,7 @@ export function ActivitiesWorkspace({
               type="button"
               onClick={() =>
                 onAskAiPrompt(
-                  "Cuối tuần này trường có hội thảo kỹ năng 14:00–17:00 cộng 5 điểm rèn luyện, mình đi có bị trễ deadline đồ án không?"
+                  "Cuối tuần này có sự kiện/hội thảo 14:00–17:00, mình đi có bị trễ deadline mục tiêu nào không?"
                 )
               }
               className="inline-flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-900 dark:bg-violet-950/60 dark:text-violet-300"
@@ -259,7 +264,7 @@ export function ActivitiesWorkspace({
               className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-violet-600 dark:hover:bg-violet-700"
             >
               <Plus className="h-3.5 w-3.5" />
-              Thêm hoạt động / Ảnh check-in
+              {persona.activities.addButtonLabel}
             </button>
           </div>
         </div>
@@ -267,7 +272,8 @@ export function ActivitiesWorkspace({
 
       {/* Scrollable Body */}
       <div className="flex-1 space-y-5 overflow-y-auto p-5">
-        {/* 1. Hero ĐRL Tracker Card */}
+        {/* 1. Hero ĐRL Tracker Card (enabled declaratively via persona.modules.showDrlScore) */}
+        {persona.modules.showDrlScore && (
         <section className="rounded-2xl border border-violet-200/80 bg-white p-4 shadow-2xs dark:border-violet-900/60 dark:bg-slate-900">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -307,6 +313,7 @@ export function ActivitiesWorkspace({
                     : `Cần +${drlSummary.pointsToExcellent}đ`}
                 </p>
               </div>
+              {persona.modules.showPvcdProgress && (
               <button
                 type="button"
                 onClick={onOpenRoadmap}
@@ -321,6 +328,7 @@ export function ActivitiesWorkspace({
                   {pvcdDisplay.current}/{pvcdDisplay.target}đ
                 </p>
               </button>
+              )}
             </div>
           </div>
 
@@ -364,13 +372,14 @@ export function ActivitiesWorkspace({
             </span>
           </div>
         </section>
+        )}
 
-        {/* 2. Upcoming Campus Events (Synced from Lịch / Poster OCR) */}
+        {/* 2. Upcoming Events (Synced from Lịch / Poster OCR) */}
         <section className="space-y-2.5">
           <div className="flex items-center justify-between">
             <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-600 dark:text-slate-300">
               <CalendarClock className="h-3.5 w-3.5 text-violet-600" />
-              Sự kiện sắp tới trên lịch ({upcomingEvents.length})
+              {persona.activities.upcomingSectionTitle} ({upcomingEvents.length})
             </h3>
             <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
               <BellRing className="h-3 w-3 text-emerald-500" />

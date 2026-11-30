@@ -6,9 +6,10 @@
  */
 
 import {
-  fromVNDateTime,
-  getVNDateString,
   MINUTE_MS,
+  VN_TIMEZONE,
+  getZonedDateParts,
+  zonedWallClockToUtcMs,
 } from "@/lib/scheduler/timezone";
 import { isDrlSubjectName } from "@/lib/subjects/drl";
 
@@ -75,20 +76,25 @@ export function findUpcomingCampusEventsInWindow(
   nowMs: number,
   fixedBlocks: EventPrepFixedBlockInput[],
   targetMinutesBefore = 30,
-  toleranceMinutes = 3
+  toleranceMinutes = 3,
+  timeZone: string = VN_TIMEZONE
 ): UpcomingCampusEventMatch[] {
-  const todayVN = getVNDateString(nowMs);
+  const todayLocal = getZonedDateParts(nowMs, timeZone).dateStr;
   const minMins = Math.max(1, targetMinutesBefore - toleranceMinutes);
   const maxMins = targetMinutesBefore + toleranceMinutes;
 
   const matches: UpcomingCampusEventMatch[] = [];
   for (const block of fixedBlocks) {
     if (block.isRecurring || !block.specificDate) continue;
-    if (block.specificDate !== todayVN) continue;
+    if (block.specificDate !== todayLocal) continue;
 
     let startAtMs: number;
     try {
-      startAtMs = fromVNDateTime(block.specificDate, block.startTime);
+      startAtMs = zonedWallClockToUtcMs(
+        block.specificDate,
+        block.startTime,
+        timeZone
+      );
     } catch {
       continue;
     }
@@ -97,7 +103,7 @@ export function findUpcomingCampusEventsInWindow(
     if (diffMins >= minMins && diffMins <= maxMins) {
       matches.push({
         block,
-        dateStr: todayVN,
+        dateStr: todayLocal,
         minutesUntilStart: diffMins,
         startAtMs,
       });

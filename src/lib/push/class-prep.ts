@@ -1,15 +1,40 @@
-import type { FixedBlock, Subject, SubjectItem } from "@/db/schema";
-import { normalizeVietnameseText } from "@/lib/ai/subject-vault";
+import { normalizeVietnameseText } from "@/lib/subjects/normalize";
 import {
   MINUTE_MS,
-  fromVNDateMinutes,
-  getVNDateString,
-  getVNDayOfWeek,
-  parseHHMM,
+  VN_TIMEZONE,
+  getZonedDateParts,
+  zonedWallClockToUtcMs,
 } from "@/lib/scheduler/timezone";
 
-export interface ClassPrepBlockMatch {
-  block: FixedBlock;
+export interface ClassPrepFixedBlock {
+  id: string;
+  title: string;
+  category: string;
+  isRecurring: boolean;
+  dayOfWeek: number | null;
+  specificDate: string | null;
+  startTime: string;
+  endTime: string;
+}
+
+export interface ClassPrepSubject {
+  id: string;
+  name: string;
+  room: string | null;
+}
+
+export interface ClassPrepSubjectItem {
+  id: string;
+  subjectId: string;
+  category: string;
+  title: string;
+  capturedAt: Date;
+  assetKey?: string | null;
+  imagePath?: string | null;
+}
+
+export interface ClassPrepBlockMatch<T extends ClassPrepFixedBlock = ClassPrepFixedBlock> {
+  block: T;
   dateStr: string;
   startsAtMs: number;
   minutesUntilStart: number;
@@ -28,18 +53,20 @@ export interface ClassPrepContext {
 
 /**
  * Tìm các buổi học cố định (category = "class") sắp bắt đầu trong vòng `leadMinutes` phút tới
- * theo múi giờ chuẩn Asia/Ho_Chi_Minh.
+ * theo múi giờ workspace (mặc định Asia/Ho_Chi_Minh).
  */
-export function findUpcomingClassesInWindow(
+export function findUpcomingClassesInWindow<T extends ClassPrepFixedBlock>(
   nowMs: number,
-  blocks: FixedBlock[],
-  leadMinutes = 30
-): ClassPrepBlockMatch[] {
-  const dateStr = getVNDateString(nowMs);
-  const dow = getVNDayOfWeek(nowMs);
+  blocks: T[],
+  leadMinutes = 30,
+  timeZone: string = VN_TIMEZONE
+): ClassPrepBlockMatch<T>[] {
+  const localNow = getZonedDateParts(nowMs, timeZone);
+  const dateStr = localNow.dateStr;
+  const dow = localNow.dayOfWeek;
   const windowEndMs = nowMs + leadMinutes * MINUTE_MS;
 
-  const matches: ClassPrepBlockMatch[] = [];
+  const matches: ClassPrepBlockMatch<T>[] = [];
 
   for (const block of blocks) {
     if (block.category !== "class") continue;
@@ -49,8 +76,12 @@ export function findUpcomingClassesInWindow(
       : block.specificDate === dateStr;
     if (!isToday) continue;
 
-    const startMin = parseHHMM(block.startTime);
-    const startsAtMs = fromVNDateMinutes(dateStr, startMin);
+    let startsAtMs: number;
+    try {
+      startsAtMs = zonedWallClockToUtcMs(dateStr, block.startTime, timeZone);
+    } catch {
+      continue;
+    }
 
     // Nằm trong cửa sổ [nowMs, nowMs + leadMinutes] (tránh nhắc những buổi đã bắt đầu rồi)
     if (startsAtMs > nowMs && startsAtMs <= windowEndMs) {
@@ -72,10 +103,10 @@ export function findUpcomingClassesInWindow(
 /**
  * Khớp tên môn trên TKB (VD: "Toán rời rạc", "Nhập môn ngành (LHU)") với bảng `subjects`.
  */
-export function matchSubjectForClassTitle(
+export function matchSubjectForClassTitle<T extends ClassPrepSubject>(
   classTitle: string,
-  allSubjects: Subject[]
-): Subject | null {
+  allSubjects: T[]
+): T | null {
   const target = normalizeVietnameseText(classTitle);
   if (!target) return null;
 
@@ -98,8 +129,8 @@ export function buildClassPrepContext(params: {
   className: string;
   startTime: string;
   minutesUntilStart: number;
-  subject: Subject | null;
-  items: SubjectItem[];
+  subject: ClassPrepSubject | null;
+  items: ClassPrepSubjectItem[];
 }): ClassPrepContext {
   const relevantItems = params.subject
     ? params.items.filter((i) => i.subjectId === params.subject!.id)
@@ -112,7 +143,9 @@ export function buildClassPrepContext(params: {
     .map((i) => i.title);
 
   const bonusItems = relevantItems.filter((i) => i.category === "bonus_point");
-  const bonusPhotoCount = bonusItems.filter((i) => Boolean(i.imagePath)).length;
+  const bonusPhotoCount = bonusItems.filter((i) =>
+    Boolean(i.assetKey || i.imagePath)
+  ).length;
 
   return {
     className: params.subject?.name ?? params.className,

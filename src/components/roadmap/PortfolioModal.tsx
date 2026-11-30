@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Check,
   Copy,
@@ -8,14 +8,27 @@ import {
   FileText,
   Loader2,
   Printer,
+  QrCode,
+  ShieldCheck,
   Sparkles,
   X,
 } from "lucide-react";
+import { buildPublicCvUrl, generateQrSvg } from "@/lib/cv/qr";
+import { apiFetch } from "@/lib/http/api-client";
+import type { PublicProfileOwnerDTO } from "@/types/studyflow";
 
 interface PortfolioModalProps {
   open: boolean;
   onClose: () => void;
   onNotifyToast: (msg: string) => void;
+  onOpenPublicCvStudio?: () => void;
+}
+
+interface PrintQrPayload {
+  svg: string;
+  url: string;
+  slug: string;
+  pinEnabled: boolean;
 }
 
 function escapeHtml(text: string): string {
@@ -25,7 +38,10 @@ function escapeHtml(text: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function markdownToSimplePrintHtml(md: string): string {
+function markdownToSimplePrintHtml(
+  md: string,
+  qrPayload?: PrintQrPayload | null
+): string {
   const lines = md.split(/\r?\n/);
   const htmlParts: string[] = [];
   let inList = false;
@@ -78,23 +94,47 @@ function markdownToSimplePrintHtml(md: string): string {
   }
   if (inList) htmlParts.push("</ul>");
 
+  const qrBlockHtml = qrPayload
+    ? `<aside class="qr-card">
+        <div class="qr-svg">${qrPayload.svg}</div>
+        <div class="qr-meta">
+          <div class="qr-title">VERIFIED PROOF · QUÉT MÃ QR</div>
+          <div class="qr-sub">Xem bảng điểm, minh chứng ảnh gốc &amp; cập nhật trực tuyến:</div>
+          <div class="qr-url">${escapeHtml(qrPayload.url)}</div>
+          ${
+            qrPayload.pinEnabled
+              ? `<div class="qr-pin">Lưu ý: Hồ sơ được bảo vệ bằng mã PIN</div>`
+              : ""
+          }
+        </div>
+      </aside>`
+    : "";
+
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
-  <title>CV & Portfolio 4 năm — StudyFlow AI</title>
+  <title>CV & Portfolio Verified Proof — StudyFlow AI</title>
   <style>
-    body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; max-width: 780px; margin: 28px auto; padding: 0 24px; line-height: 1.55; font-size: 13.5px; }
-    h1 { font-size: 24px; margin: 0 0 6px; color: #1e3a8a; letter-spacing: 0.4px; }
-    h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.6px; color: #1d4ed8; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 4px; margin-top: 20px; }
+    @page { size: A4; margin: 12mm; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; max-width: 780px; margin: 24px auto; padding: 0 20px; line-height: 1.55; font-size: 13px; }
+    h1 { font-size: 23px; margin: 0 0 6px; color: #1e3a8a; letter-spacing: 0.4px; }
+    h2 { font-size: 13.5px; text-transform: uppercase; letter-spacing: 0.6px; color: #1d4ed8; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 4px; margin-top: 18px; }
     h3 { font-size: 13px; color: #334155; margin: 10px 0 4px; }
     p { margin: 4px 0 8px; }
     ul { margin: 4px 0 10px 18px; padding: 0; }
     li { margin-bottom: 4px; }
-    @media print { body { margin: 0; padding: 12mm; } }
+    .qr-card { margin-top: 22px; padding: 12px 14px; border: 1.5px solid #cbd5e1; border-radius: 12px; background: #f8fafc; display: flex; align-items: center; gap: 14px; page-break-inside: avoid; }
+    .qr-svg { width: 84px; height: 84px; flex-shrink: 0; background: #fff; padding: 4px; border-radius: 8px; border: 1px solid #e2e8f0; }
+    .qr-svg svg { width: 100%; height: 100%; display: block; }
+    .qr-title { font-size: 11px; font-weight: 800; color: #047857; letter-spacing: 0.5px; }
+    .qr-sub { font-size: 11.5px; color: #475569; margin-top: 2px; }
+    .qr-url { font-family: Consolas, monospace; font-size: 11px; color: #1d4ed8; margin-top: 4px; word-break: break-all; }
+    .qr-pin { font-size: 10.5px; color: #6366f1; font-weight: 600; margin-top: 3px; }
+    @media print { body { margin: 0; padding: 0; max-width: none; } }
   </style>
 </head>
-<body>${htmlParts.join("\n")}</body>
+<body>${htmlParts.join("\n")}${qrBlockHtml}</body>
 </html>`;
 }
 
@@ -102,6 +142,7 @@ export function PortfolioModal({
   open,
   onClose,
   onNotifyToast,
+  onOpenPublicCvStudio,
 }: PortfolioModalProps) {
   const [studentName, setStudentName] = useState("");
   const [majorName, setMajorName] = useState("Công nghệ Thông tin");
@@ -113,6 +154,46 @@ export function PortfolioModal({
   const [usedModelId, setUsedModelId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [publicProfile, setPublicProfile] =
+    useState<PublicProfileOwnerDTO | null>(null);
+  const [qrPayload, setQrPayload] = useState<PrintQrPayload | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    apiFetch<{ profile: PublicProfileOwnerDTO }>("/api/public-profile")
+      .then(async (res) => {
+        if (!active) return;
+        const p = res.profile;
+        setPublicProfile(p);
+        if (p.exists && p.visibility !== "private") {
+          const url = buildPublicCvUrl(
+            p.slug,
+            typeof window !== "undefined" ? window.location.origin : undefined
+          );
+          const svg = await generateQrSvg(url);
+          if (active) {
+            setQrPayload({
+              svg,
+              url,
+              slug: p.slug,
+              pinEnabled: p.pinEnabled,
+            });
+          }
+        } else {
+          setQrPayload(null);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setPublicProfile(null);
+          setQrPayload(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -121,7 +202,10 @@ export function PortfolioModal({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/graduation/portfolio", {
+      const json = await apiFetch<{
+        markdown: string;
+        usedModelId?: string | null;
+      }>("/api/graduation/portfolio", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -132,10 +216,6 @@ export function PortfolioModal({
           useAiPolish: true,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Không thể tổng hợp CV.");
-      }
       setMarkdown(json.markdown);
       setUsedModelId(json.usedModelId ?? null);
       onNotifyToast("Đã tổng hợp CV / Portfolio 4 năm từ 100% dữ liệu thật!");
@@ -173,7 +253,7 @@ export function PortfolioModal({
       return;
     }
     printWin.document.open();
-    printWin.document.write(markdownToSimplePrintHtml(markdown));
+    printWin.document.write(markdownToSimplePrintHtml(markdown, qrPayload));
     printWin.document.close();
     printWin.focus();
     setTimeout(() => printWin.print(), 250);
@@ -269,6 +349,50 @@ export function PortfolioModal({
             </div>
           )}
 
+          {/* QR Code Verified Proof Status Banner */}
+          {qrPayload ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                Bản in PDF A4 sẽ tự động gắn mã QR Verified Proof trỏ về{" "}
+                <code className="font-mono font-bold">/p/{qrPayload.slug}</code>
+              </span>
+              {onOpenPublicCvStudio && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenPublicCvStudio();
+                  }}
+                  className="text-[11px] font-bold underline hover:opacity-80"
+                >
+                  Chỉnh Public CV
+                </button>
+              )}
+            </div>
+          ) : (
+            onOpenPublicCvStudio && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <QrCode className="h-4 w-4 text-indigo-500" />
+                  {publicProfile?.exists
+                    ? "Public CV đang ở chế độ Riêng tư — bật công khai để tự động gắn mã QR lên PDF A4."
+                    : "Bật Public CV để tự động gắn mã QR Verified Proof lên bản in PDF A4."}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenPublicCvStudio();
+                  }}
+                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-700"
+                >
+                  Bật Public CV &amp; QR
+                </button>
+              </div>
+            )
+          )}
+
           {!markdown ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/50 px-6 py-12 text-center dark:border-slate-800 dark:bg-slate-950/40">
               <FileText className="mb-2 h-9 w-9 text-indigo-300" />
@@ -284,8 +408,8 @@ export function PortfolioModal({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-500">
                   {usedModelId
-                    ? `Đã chuốt tóm tắt bằng ${usedModelId} · Toàn bộ số liệu 100% từ SQLite`
-                    : "Bản tổng hợp tất định 100% từ dữ liệu thật SQLite"}
+                    ? `Đã chuốt tóm tắt bằng ${usedModelId} · Toàn bộ số liệu 100% từ dữ liệu thật`
+                    : "Bản tổng hợp tất định 100% từ dữ liệu học tập thực tế"}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button

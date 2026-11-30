@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { FixedBlock, Subject, SubjectItem } from "@/db/schema";
 import { fromVNDateTime } from "@/lib/scheduler/timezone";
 import {
   buildClassPrepContext,
   findUpcomingClassesInWindow,
   matchSubjectForClassTitle,
+  type ClassPrepFixedBlock,
+  type ClassPrepSubject,
+  type ClassPrepSubjectItem,
 } from "./class-prep";
 
 describe("Proactive Class Prep Matcher (5D)", () => {
   const now = new Date();
-  const sampleBlocks: FixedBlock[] = [
+  const sampleBlocks: ClassPrepFixedBlock[] = [
     {
       id: "blk-math",
       title: "Toán rời rạc",
@@ -19,8 +21,6 @@ describe("Proactive Class Prep Matcher (5D)", () => {
       specificDate: null,
       startTime: "07:30",
       endTime: "10:45",
-      source: "manual",
-      createdAt: now,
     },
     {
       id: "blk-work",
@@ -31,8 +31,6 @@ describe("Proactive Class Prep Matcher (5D)", () => {
       specificDate: null,
       startTime: "07:30",
       endTime: "10:00",
-      source: "manual",
-      createdAt: now,
     },
   ];
 
@@ -51,61 +49,36 @@ describe("Proactive Class Prep Matcher (5D)", () => {
   });
 
   it("2. Khớp môn học & gom chính xác bài tập + số minh chứng điểm cộng để nhắc mang đi", () => {
-    const subj: Subject = {
+    const subj: ClassPrepSubject = {
       id: "subj-math",
       name: "Toán rời rạc",
-      code: "MAT102",
-      lecturer: "Thầy A",
       room: "C302",
-      credits: 3,
-      semester: "HK1 2026-2027",
-      status: "active",
-      finalScore10: null,
-      categoryGroup: "foundation",
-      color: "#7c3aed",
-      notes: null,
-      createdAt: now,
     };
 
-    const items: SubjectItem[] = [
+    const items: ClassPrepSubjectItem[] = [
       {
         id: "i1",
         subjectId: "subj-math",
         category: "homework",
         title: "Bài tập tích phân chương 4",
-        note: null,
-        aiSummary: null,
-        scoreValue: null,
-        tagsJson: "[]",
-        imagePath: null,
+        assetKey: null,
         capturedAt: now,
-        createdAt: now,
       },
       {
         id: "i2",
         subjectId: "subj-math",
         category: "bonus_point",
         title: "Lên bảng tích phân",
-        note: null,
-        aiSummary: null,
-        scoreValue: "+1",
-        tagsJson: "[]",
-        imagePath: "/api/uploads/subjects/a.jpg",
+        assetKey: "/api/uploads/subjects/a.jpg",
         capturedAt: now,
-        createdAt: now,
       },
       {
         id: "i3",
         subjectId: "subj-math",
         category: "bonus_point",
         title: "Chứng minh De Morgan",
-        note: null,
-        aiSummary: null,
-        scoreValue: "+1",
-        tagsJson: "[]",
-        imagePath: null,
+        assetKey: null,
         capturedAt: now,
-        createdAt: now,
       },
     ];
 

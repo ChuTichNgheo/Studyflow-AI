@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Calendar,
+  KeyRound,
+  Layers,
   Loader2,
   Moon,
   Plus,
@@ -11,19 +13,37 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { apiFetch } from "@/lib/http/api-client";
+import { AiByokSettingsPanel } from "./AiByokSettingsPanel";
+import { WorkspaceSettingsPanel } from "./WorkspaceSettingsPanel";
 import {
   DAY_LABELS_FULL,
   type FixedBlockDTO,
   type PreferencesDTO,
   type StudyPeriod,
+  type WorkspaceSummaryDTO,
 } from "@/types/studyflow";
+
+export type SettingsModalTab = "fixed" | "prefs" | "ai" | "workspace";
 
 interface SettingsScheduleModalProps {
   open: boolean;
+  initialTab?: SettingsModalTab;
   preferences: PreferencesDTO;
   fixedBlocks: FixedBlockDTO[];
+  activeWorkspace: WorkspaceSummaryDTO;
+  workspacesCount: number;
   onClose: () => void;
   onUpdated: (message: string) => Promise<void>;
+  onWorkspaceUpdated: (payload: {
+    workspace: WorkspaceSummaryDTO;
+    workspaces: WorkspaceSummaryDTO[];
+  }) => Promise<void>;
+  onWorkspaceDeleted: (payload: {
+    deletedWorkspaceId: string;
+    fallbackWorkspace: WorkspaceSummaryDTO;
+    workspaces: WorkspaceSummaryDTO[];
+  }) => Promise<void>;
 }
 
 const PERIOD_LABELS: Record<StudyPeriod, string> = {
@@ -34,12 +54,23 @@ const PERIOD_LABELS: Record<StudyPeriod, string> = {
 
 export function SettingsScheduleModal({
   open,
+  initialTab = "fixed",
   preferences,
   fixedBlocks,
+  activeWorkspace,
+  workspacesCount,
   onClose,
   onUpdated,
+  onWorkspaceUpdated,
+  onWorkspaceDeleted,
 }: SettingsScheduleModalProps) {
-  const [tab, setTab] = useState<"fixed" | "prefs">("fixed");
+  const [tab, setTab] = useState<SettingsModalTab>(initialTab);
+
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+    }
+  }, [open, initialTab]);
 
   // Form thêm lịch cố định
   const [title, setTitle] = useState("");
@@ -77,7 +108,7 @@ export function SettingsScheduleModal({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/fixed-blocks", {
+      await apiFetch("/api/fixed-blocks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -90,9 +121,8 @@ export function SettingsScheduleModal({
           endTime,
           source: "manual",
         }),
+        fallbackErrorMessage: "Không thể thêm lịch bận.",
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Không thể thêm lịch bận.");
       setTitle("");
       await onUpdated("Đã thêm khung giờ cố định mới.");
     } catch (err) {
@@ -104,11 +134,15 @@ export function SettingsScheduleModal({
 
   const handleDeleteBlock = async (id: string) => {
     setBusy(true);
+    setError(null);
     try {
-      await fetch(`/api/fixed-blocks?id=${encodeURIComponent(id)}`, {
+      await apiFetch(`/api/fixed-blocks?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
+        fallbackErrorMessage: "Không thể xóa khung giờ cố định.",
       });
       await onUpdated("Đã xóa khung giờ cố định.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lỗi xóa lịch.");
     } finally {
       setBusy(false);
     }
@@ -129,7 +163,7 @@ export function SettingsScheduleModal({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/preferences", {
+      await apiFetch("/api/preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -140,9 +174,8 @@ export function SettingsScheduleModal({
           breakMinutes: Number(breakMinutes),
           preferredSlots,
         }),
+        fallbackErrorMessage: "Không thể lưu cấu hình.",
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Không thể lưu cấu hình.");
       await onUpdated("Đã cập nhật giờ ngủ & thói quen học tập.");
       onClose();
     } catch (err) {
@@ -204,6 +237,30 @@ export function SettingsScheduleModal({
             <Moon className="h-3.5 w-3.5" />
             Giờ ngủ & Nhịp học
           </button>
+          <button
+            type="button"
+            onClick={() => setTab("ai")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              tab === "ai"
+                ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-800 dark:text-blue-400"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            AI & BYOK
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("workspace")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              tab === "workspace"
+                ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-800 dark:text-blue-400"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            Workspace & Vai trò
+          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5">
@@ -213,7 +270,20 @@ export function SettingsScheduleModal({
             </div>
           )}
 
-          {tab === "fixed" ? (
+          {tab === "workspace" ? (
+            <WorkspaceSettingsPanel
+              key={activeWorkspace.id}
+              activeWorkspace={activeWorkspace}
+              workspacesCount={workspacesCount}
+              onWorkspaceUpdated={onWorkspaceUpdated}
+              onWorkspaceDeleted={async (payload) => {
+                await onWorkspaceDeleted(payload);
+                onClose();
+              }}
+            />
+          ) : tab === "ai" ? (
+            <AiByokSettingsPanel />
+          ) : tab === "fixed" ? (
             <div className="space-y-5">
               <form
                 onSubmit={handleAddFixedBlock}

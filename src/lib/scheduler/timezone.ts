@@ -145,3 +145,212 @@ export function formatVNRange(startAt: number, endAt: number): string {
   }
   return `${s.dateStr} ${s.timeStr} → ${e.dateStr} ${e.timeStr}`;
 }
+
+const WEEKDAY_MAP: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+/**
+ * Validate IANA timezone string and fall back safely to Asia/Ho_Chi_Minh (ADR-003).
+ */
+export function resolveSafeTimeZone(timeZone?: string | null): string {
+  const candidate = timeZone?.trim();
+  if (!candidate || candidate === VN_TIMEZONE) {
+    return VN_TIMEZONE;
+  }
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: candidate });
+    return candidate;
+  } catch {
+    return VN_TIMEZONE;
+  }
+}
+
+/**
+ * Convert an absolute UTC timestamp to wall-clock date parts in any workspace IANA timezone.
+ * Fast-paths Asia/Ho_Chi_Minh with fixed UTC+7 arithmetic.
+ */
+export function getZonedDateParts(
+  ms: number | Date | string,
+  timeZone?: string | null
+): VNDateParts {
+  const safeTz = resolveSafeTimeZone(timeZone);
+  if (safeTz === VN_TIMEZONE) {
+    return toVNDateParts(ms);
+  }
+
+  const numericMs =
+    typeof ms === "number"
+      ? ms
+      : ms instanceof Date
+      ? ms.getTime()
+      : Number.isFinite(Number(ms))
+      ? Number(ms)
+      : Date.parse(String(ms));
+  const safeMs = Number.isFinite(numericMs) ? numericMs : Date.now();
+
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: safeTz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+
+  const parts = formatter.formatToParts(new Date(safeMs));
+  const lookup = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((p) => p.type === type)?.value ?? "";
+
+  const year = Number(lookup("year"));
+  const month = Number(lookup("month"));
+  const day = Number(lookup("day"));
+  const rawHour = Number(lookup("hour"));
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const minute = Number(lookup("minute"));
+  const dayOfWeek = WEEKDAY_MAP[lookup("weekday")] ?? 0;
+
+  return {
+    year,
+    month,
+    day,
+    hour,
+    minute,
+    dayOfWeek,
+    dateStr: `${year}-${pad2(month)}-${pad2(day)}`,
+    timeStr: `${pad2(hour)}:${pad2(minute)}`,
+  };
+}
+
+/**
+ * Convert a workspace-local wall clock (`YYYY-MM-DD`, `HH:mm`) into UTC epoch milliseconds.
+ */
+export function zonedWallClockToUtcMs(
+  dateStr: string,
+  hhmm: string,
+  timeZone?: string | null
+): number {
+  const safeTz = resolveSafeTimeZone(timeZone);
+  if (safeTz === VN_TIMEZONE) {
+    return fromVNDateTime(dateStr, hhmm);
+  }
+
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!dateMatch) {
+    throw new Error(`Invalid YYYY-MM-DD date format: "${dateStr}"`);
+  }
+  const totalMinutes = parseHHMM(hhmm);
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+  const hour = Math.floor(totalMinutes / 60);
+  const minute = totalMinutes % 60;
+
+  const targetAsUtc = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  let candidateMs = targetAsUtc;
+
+  // Two iterations converge accurately across DST transitions.
+  for (let i = 0; i < 2; i++) {
+    const actual = getZonedDateParts(candidateMs, safeTz);
+    const actualAsUtc = Date.UTC(
+      actual.year,
+      actual.month - 1,
+      actual.day,
+      actual.hour,
+      actual.minute,
+      0,
+      0
+    );
+    const diff = targetAsUtc - actualAsUtc;
+    if (diff === 0) break;
+    candidateMs += diff;
+  }
+
+  return candidateMs;
+}
+
+export function formatZonedRange(
+  startAt: number,
+  endAt: number,
+  timeZone?: string | null
+): string {
+  const s = getZonedDateParts(startAt, timeZone);
+  const e = getZonedDateParts(endAt, timeZone);
+  if (s.dateStr === e.dateStr) {
+    return `${s.dateStr} ${s.timeStr}–${e.timeStr}`;
+  }
+  return `${s.dateStr} ${s.timeStr} → ${e.dateStr} ${e.timeStr}`;
+}
+
+export interface LocalTimeWindowMatch {
+  matched: boolean;
+  /**
+   * Calendar date (YYYY-MM-DD in workspace timezone) on which the window started.
+   * Preserves the right date even when a window crosses midnight (e.g. 23:50 + 30m at 00:05).
+   */
+  scheduleDateStr: string;
+  localDateStr: string;
+  localTimeStr: string;
+  minutesSinceTarget: number;
+}
+
+/**
+ * Determine whether `nowMs` falls within `[targetHHMM, targetHHMM + windowMinutes)`
+ * in the workspace's IANA timezone.
+ */
+export function matchLocalTimeWindow(
+  nowMs: number,
+  targetHHMM: string,
+  windowMinutes = 30,
+  timeZone?: string | null
+): LocalTimeWindowMatch {
+  const safeTz = resolveSafeTimeZone(timeZone);
+  const parts = getZonedDateParts(nowMs, safeTz);
+
+  let targetMinutes: number;
+  try {
+    targetMinutes = parseHHMM(targetHHMM);
+  } catch {
+    return {
+      matched: false,
+      scheduleDateStr: parts.dateStr,
+      localDateStr: parts.dateStr,
+      localTimeStr: parts.timeStr,
+      minutesSinceTarget: -1,
+    };
+  }
+
+  const clampedWindow = Math.min(Math.max(1, Math.floor(windowMinutes)), 720);
+  const nowMinutes = parts.hour * 60 + parts.minute;
+  const delta = (nowMinutes - targetMinutes + 1440) % 1440;
+  const matched = delta >= 0 && delta < clampedWindow;
+
+  const scheduleDateStr = matched
+    ? getZonedDateParts(nowMs - delta * MINUTE_MS, safeTz).dateStr
+    : parts.dateStr;
+
+  return {
+    matched,
+    scheduleDateStr,
+    localDateStr: parts.dateStr,
+    localTimeStr: parts.timeStr,
+    minutesSinceTarget: delta,
+  };
+}
+
+export function isWithinLocalTimeWindow(
+  nowMs: number,
+  targetHHMM: string,
+  windowMinutes = 30,
+  timeZone?: string | null
+): boolean {
+  return matchLocalTimeWindow(nowMs, targetHHMM, windowMinutes, timeZone).matched;
+}

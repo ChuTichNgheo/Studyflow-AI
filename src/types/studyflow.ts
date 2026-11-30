@@ -1,7 +1,29 @@
 export type StudyPeriod = "morning" | "afternoon" | "evening";
 
+export type WorkspacePersona = "student" | "educator" | "pro" | "team";
+
+export interface WorkspaceSummaryDTO {
+  id: string;
+  name: string;
+  slug: string;
+  persona: WorkspacePersona;
+  timezone: string;
+  isDefault: boolean;
+  createdAt: number;
+}
+
+export interface CurrentUserSummaryDTO {
+  id: string;
+  email: string;
+  fullName: string | null;
+  avatarUrl: string | null;
+  role: "user" | "admin";
+  plan: "free" | "student_pro" | "pro" | "enterprise";
+  onboardingCompletedAt: number | null;
+}
+
 export interface PreferencesDTO {
-  id: number;
+  id: string;
   displayName: string;
   timezone: string;
   sleepStart: string;
@@ -107,6 +129,7 @@ export interface SubjectItemDTO {
   scoreValue: string | null;
   tags: string[];
   imagePath: string | null;
+  isPublic: boolean;
   capturedAt: number;
   createdAt: number;
 }
@@ -124,6 +147,7 @@ export interface SubjectDTO {
   categoryGroup: "general" | "foundation" | "major" | "elective";
   color: string;
   notes: string | null;
+  isPublic: boolean;
   createdAt: number;
   counts: {
     total: number;
@@ -145,7 +169,117 @@ export interface GraduationMilestoneDTO {
   targetYear: number;
   deadlineDate: string | null;
   notes: string | null;
+  isPublic: boolean;
   updatedAt: number;
+}
+
+export type PublicProfileVisibility = "private" | "unlisted" | "public";
+export type PublicProfileTheme = "minimal" | "academic" | "modern";
+
+export interface PublicProfileLinkDTO {
+  label: string;
+  url: string;
+}
+
+export interface PublicShowcaseConfigDTO {
+  showGpa: boolean;
+  showSubjects: boolean;
+  showMilestones: boolean;
+  showStudyStats: boolean;
+  showProofImages: boolean;
+}
+
+/**
+ * Owner-facing management DTO (returned only by authenticated `/api/public-profile`).
+ * Never contains `pinHash`.
+ */
+export interface PublicProfileOwnerDTO {
+  exists: boolean;
+  slug: string;
+  visibility: PublicProfileVisibility;
+  displayName: string;
+  headline: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
+  publicLinks: PublicProfileLinkDTO[];
+  theme: PublicProfileTheme;
+  showcaseConfig: PublicShowcaseConfigDTO;
+  pinEnabled: boolean;
+  hasPin: boolean;
+  expiresAt: string | null; // ISO timestamp or null
+  viewCount: number;
+  publishedAt: string | null;
+  updatedAt: string | null;
+}
+
+/**
+ * Strict Allowlist DTO for `/p/[slug]` (PII Firewall — SECURITY_TENANCY.md §5).
+ * NEVER includes email, phone, userId, workspaceId, DB UUIDs, privateNotes, chatMessages,
+ * aiUsageLogs, pushSubscriptions, pinHash, or non-public subjects/items/milestones.
+ */
+export interface PublicPortfolioDTO {
+  slug: string;
+  persona: WorkspacePersona;
+  theme: PublicProfileTheme;
+  displayName: string;
+  headline: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
+  publicLinks: PublicProfileLinkDTO[];
+  publishedAt: string | null;
+  updatedAt: string;
+  viewCount: number;
+  showcaseConfig: PublicShowcaseConfigDTO;
+  academicSummary: {
+    cumulativeGpa4: number | null;
+    cumulativeGpa10: number | null;
+    standing: string;
+    earnedCredits: number;
+    inProgressCredits: number;
+    targetGraduationCredits: number;
+    drlScore: number;
+    drlRank: string;
+    pvcdCurrent: number;
+    pvcdTarget: number;
+  } | null;
+  studyStats: {
+    completedSessions: number;
+    totalFocusHours: number;
+    activeDaysLast30d: number;
+  } | null;
+  subjects: Array<{
+    name: string;
+    code: string | null;
+    credits: number | null;
+    semester: string;
+    status: "active" | "completed" | "archived";
+    finalScore10: number | null;
+    letterGrade: string | null;
+    categoryGroup: "general" | "foundation" | "major" | "elective";
+    bonusCount: number;
+  }>;
+  milestones: Array<{
+    key: string;
+    title: string;
+    category: "community" | "certificate" | "mandatory_course" | "career";
+    status: "not_started" | "in_progress" | "completed";
+    currentValue: number;
+    targetValue: number;
+    unit: string;
+    targetYear: number;
+    progressPercent: number;
+  }>;
+  proofs: Array<{
+    proofToken: string;
+    title: string;
+    subjectName: string;
+    category: SubjectItemCategory;
+    scoreValue: string | null;
+    tags: string[];
+    capturedDate: string;
+    imageUrl: string;
+    contentType: "image/webp" | "application/pdf";
+  }>;
 }
 
 export interface OcrBlockDraft {

@@ -31,6 +31,8 @@ interface NotificationCopyInput {
   eventStartTime?: string;
   minutesUntilEvent?: number;
   isDrlEvent?: boolean;
+  // Tắt gọi AI khi test hoặc chế độ deterministic
+  skipAi?: boolean;
 }
 
 export async function draftAntiProcrastinationCopy(
@@ -93,7 +95,7 @@ export async function draftAntiProcrastinationCopy(
       "Thông báo PWA Web Push chạy thật từ Background Engine! Chỉ cần bắt đầu 5 phút, cơn trì hoãn sẽ biến mất ngay.";
   }
 
-  if (!isApiKeyConfigured()) {
+  if (input.skipAi || !isApiKeyConfigured()) {
     return { title: fallbackTitle, body: fallbackBody, usedModelId: null };
   }
 

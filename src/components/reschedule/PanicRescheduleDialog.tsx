@@ -16,6 +16,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { apiFetch } from "@/lib/http/api-client";
 import { getVNDateString } from "@/lib/scheduler/timezone";
 
 export type ReschedulePreset =
@@ -43,7 +44,7 @@ export interface OverloadAdviceDTO {
 }
 
 export interface RescheduleApiResponse {
-  ok: boolean;
+  ok?: boolean;
   preset: ReschedulePreset;
   addedBusyBlock: {
     id: string;
@@ -148,30 +149,28 @@ export function PanicRescheduleDialog({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/schedule/reschedule", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          preset,
-          reason: reason.trim() || undefined,
-          customBusy:
-            preset === "custom_busy"
-              ? {
-                  title: reason.trim() || "Bận đột xuất",
-                  dateStr: customDate,
-                  startTime: customStart,
-                  endTime: customEnd,
-                }
-              : undefined,
-          logToChat: true,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Không thể xếp lại lịch lúc này.");
-      }
-
-      const payload = json as RescheduleApiResponse;
+      const payload = await apiFetch<RescheduleApiResponse>(
+        "/api/schedule/reschedule",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            preset,
+            reason: reason.trim() || undefined,
+            customBusy:
+              preset === "custom_busy"
+                ? {
+                    title: reason.trim() || "Bận đột xuất",
+                    dateStr: customDate,
+                    startTime: customStart,
+                    endTime: customEnd,
+                  }
+                : undefined,
+            logToChat: true,
+          }),
+          fallbackErrorMessage: "Không thể xếp lại lịch lúc này.",
+        }
+      );
       setResult(payload);
       await onCompleted(payload);
     } catch (err) {

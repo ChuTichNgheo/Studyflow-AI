@@ -1,58 +1,43 @@
-import { NextResponse } from "next/server";
-import { asc } from "drizzle-orm";
-import { db, getOrCreatePreferences } from "@/db";
-import { fixedBlocks, goals, studySessions, tasks } from "@/db/schema";
+import { getPgDb } from "@/db/pg";
+import {
+  errorResponse,
+  getOrCreateRequestId,
+  okResponse,
+} from "@/lib/http/response";
+import { requireWorkspaceContext } from "@/server/auth/workspace-context";
+import { logEvent } from "@/server/logger";
+import { getScheduleSnapshotForWorkspace } from "@/server/services/schedule.service";
 
-export async function GET() {
-  const pref = await getOrCreatePreferences();
-  const allFixed = db
-    .select()
-    .from(fixedBlocks)
-    .orderBy(asc(fixedBlocks.dayOfWeek), asc(fixedBlocks.startTime))
-    .all();
-  const allGoals = db
-    .select()
-    .from(goals)
-    .orderBy(asc(goals.deadlineAt))
-    .all();
-  const allTasks = db
-    .select()
-    .from(tasks)
-    .orderBy(asc(tasks.orderIndex))
-    .all();
-  const allSessions = db
-    .select()
-    .from(studySessions)
-    .orderBy(asc(studySessions.startAt))
-    .all();
+export async function GET(request: Request) {
+  const startedAtMs = Date.now();
+  const requestId = getOrCreateRequestId(request);
+  let userId: string | undefined;
+  let workspaceId: string | undefined;
 
-  const taskMap = new Map(allTasks.map((t) => [t.id, t]));
-  const goalMap = new Map(allGoals.map((g) => [g.id, g]));
+  try {
+    const ctx = await requireWorkspaceContext(request);
+    userId = ctx.userId;
+    workspaceId = ctx.workspaceId;
 
-  return NextResponse.json({
-    preferences: {
-      ...pref,
-      preferredSlots: JSON.parse(pref.preferredSlotsJson),
-    },
-    fixedBlocks: allFixed,
-    goals: allGoals.map((g) => ({
-      ...g,
-      deadlineAt: g.deadlineAt.getTime(),
-      createdAt: g.createdAt.getTime(),
-    })),
-    tasks: allTasks,
-    sessions: allSessions.map((s) => {
-      const task = taskMap.get(s.taskId);
-      const goal = goalMap.get(s.goalId);
-      return {
-        ...s,
-        startAt: s.startAt.getTime(),
-        endAt: s.endAt.getTime(),
-        taskTitle: task?.title ?? "Phiên tự học",
-        goalTitle: goal?.title ?? "Mục tiêu",
-        goalColor: goal?.color ?? "#2563eb",
-        priority: goal?.priority ?? "medium",
-      };
-    }),
-  });
+    const snapshot = await getScheduleSnapshotForWorkspace(getPgDb(), ctx);
+
+    logEvent({
+      level: "info",
+      requestId: ctx.requestId,
+      route: "GET /api/schedule",
+      userId,
+      workspaceId,
+      latencyMs: Date.now() - startedAtMs,
+      status: 200,
+    });
+    return okResponse(snapshot, { requestId: ctx.requestId });
+  } catch (err) {
+    return errorResponse(err, {
+      requestId,
+      route: "GET /api/schedule",
+      userId,
+      workspaceId,
+      startedAtMs,
+    });
+  }
 }

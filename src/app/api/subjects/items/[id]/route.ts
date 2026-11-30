@@ -1,87 +1,178 @@
-import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { subjectItems } from "@/db/schema";
-import { deleteSubjectImageByUrl } from "@/lib/storage/uploads";
+import { getPgDb } from "@/db/pg";
+import { notFoundError, validationError } from "@/lib/http/errors";
+import { assertUuidParam, parseJsonBody } from "@/lib/http/request";
+import {
+  errorResponse,
+  getOrCreateRequestId,
+  okResponse,
+} from "@/lib/http/response";
+import { requireWorkspaceContext } from "@/server/auth/workspace-context";
+import { logEvent } from "@/server/logger";
+import {
+  deleteSubjectItemInWorkspace,
+  getSubjectItemByIdInWorkspace,
+  toSubjectItemDTO,
+  updateSubjectItemInWorkspace,
+} from "@/server/repositories/subject-items.repository";
+import { deleteWorkspaceAssetsAndReleaseQuota } from "@/server/services/media.service";
 
-const patchItemSchema = z.object({
-  subjectId: z.string().min(1).optional(),
-  category: z
-    .enum(["bonus_point", "board_note", "homework", "exam_score", "resource"])
-    .optional(),
-  title: z.string().trim().min(1).max(140).optional(),
-  note: z.string().max(600).nullable().optional(),
-  scoreValue: z.string().max(30).nullable().optional(),
-});
+const ROUTE = "/api/subjects/items/[id]";
+
+const patchItemSchema = z
+  .object({
+    subjectId: z.string().uuid().optional(),
+    category: z
+      .enum(["bonus_point", "board_note", "homework", "exam_score", "resource"])
+      .optional(),
+    title: z.string().trim().min(1).max(140).optional(),
+    note: z.string().max(600).nullable().optional(),
+    scoreValue: z.string().max(30).nullable().optional(),
+    isPublic: z.boolean().optional(),
+  })
+  .strict();
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const requestId = getOrCreateRequestId(request);
+  const startedAtMs = Date.now();
+  try {
+    const ctx = await requireWorkspaceContext(request);
+    const { id } = await context.params;
+    assertUuidParam(id, "Không tìm thấy mục đã lưu.");
+
+    const existing = await getSubjectItemByIdInWorkspace(
+      getPgDb(),
+      ctx.workspaceId,
+      id
+    );
+    if (!existing) {
+      throw notFoundError("Không tìm thấy mục đã lưu.");
+    }
+
+    logEvent({
+      level: "info",
+      requestId,
+      route: `GET ${ROUTE}`,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+      status: 200,
+      latencyMs: Date.now() - startedAtMs,
+    });
+
+    return okResponse({ item: toSubjectItemDTO(existing) }, { requestId });
+  } catch (error) {
+    return errorResponse(error, {
+      requestId,
+      route: `GET ${ROUTE}`,
+      startedAtMs,
+    });
+  }
+}
 
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const requestId = getOrCreateRequestId(request);
+  const startedAtMs = Date.now();
   try {
+    const ctx = await requireWorkspaceContext(request);
     const { id } = await context.params;
-    const existing = db
-      .select()
-      .from(subjectItems)
-      .where(eq(subjectItems.id, id))
-      .get();
-    if (!existing) {
-      return NextResponse.json(
-        { error: "Không tìm thấy mục đã lưu" },
-        { status: 404 }
-      );
-    }
+    assertUuidParam(id, "Không tìm thấy mục đã lưu.");
 
-    const body = await request.json();
+    const body = await parseJsonBody(request);
     const parsed = patchItemSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Dữ liệu cập nhật không hợp lệ", details: parsed.error.flatten() },
-        { status: 400 }
+      throw validationError(
+        "Dữ liệu cập nhật không hợp lệ.",
+        parsed.error.flatten()
       );
     }
 
-    db.update(subjectItems).set(parsed.data).where(eq(subjectItems.id, id)).run();
-    const updated = db
-      .select()
-      .from(subjectItems)
-      .where(eq(subjectItems.id, id))
-      .get()!;
-
-    return NextResponse.json({
-      item: {
-        ...updated,
-        capturedAt: updated.capturedAt.getTime(),
-        createdAt: updated.createdAt.getTime(),
-      },
-    });
-  } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Update item failed" },
-      { status: 500 }
+    const updated = await updateSubjectItemInWorkspace(
+      getPgDb(),
+      ctx.workspaceId,
+      id,
+      parsed.data
     );
+    if (!updated) {
+      throw notFoundError("Không tìm thấy mục đã lưu.");
+    }
+
+    logEvent({
+      level: "info",
+      requestId,
+      route: `PATCH ${ROUTE}`,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+      status: 200,
+      latencyMs: Date.now() - startedAtMs,
+    });
+
+    return okResponse({ item: toSubjectItemDTO(updated) }, { requestId });
+  } catch (error) {
+    return errorResponse(error, {
+      requestId,
+      route: `PATCH ${ROUTE}`,
+      startedAtMs,
+    });
   }
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await context.params;
-  const existing = db
-    .select()
-    .from(subjectItems)
-    .where(eq(subjectItems.id, id))
-    .get();
-  if (!existing) {
-    return NextResponse.json(
-      { error: "Không tìm thấy mục đã lưu" },
-      { status: 404 }
-    );
-  }
+  const requestId = getOrCreateRequestId(request);
+  const startedAtMs = Date.now();
+  try {
+    const ctx = await requireWorkspaceContext(request);
+    const { id } = await context.params;
+    assertUuidParam(id, "Không tìm thấy mục đã lưu.");
 
-  deleteSubjectImageByUrl(existing.imagePath);
-  db.delete(subjectItems).where(eq(subjectItems.id, id)).run();
-  return NextResponse.json({ deletedId: id });
+    const pgDb = getPgDb();
+    const deleted = await deleteSubjectItemInWorkspace(
+      pgDb,
+      ctx.workspaceId,
+      id
+    );
+    if (!deleted) {
+      throw notFoundError("Không tìm thấy mục đã lưu.");
+    }
+
+    if (deleted.assetKey) {
+      await deleteWorkspaceAssetsAndReleaseQuota(
+        pgDb,
+        ctx.workspaceId,
+        [
+          {
+            assetKey: deleted.assetKey,
+            assetSizeBytes: deleted.assetSizeBytes,
+          },
+        ],
+        requestId
+      );
+    }
+
+    logEvent({
+      level: "info",
+      requestId,
+      route: `DELETE ${ROUTE}`,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+      status: 200,
+      latencyMs: Date.now() - startedAtMs,
+    });
+
+    return okResponse({ deletedId: deleted.deletedId }, { requestId });
+  } catch (error) {
+    return errorResponse(error, {
+      requestId,
+      route: `DELETE ${ROUTE}`,
+      startedAtMs,
+    });
+  }
 }

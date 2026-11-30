@@ -1,42 +1,52 @@
-import crypto from "node:crypto";
-import { NextResponse } from "next/server";
 import { generateText, type CoreMessage } from "ai";
-import { asc, ne } from "drizzle-orm";
 import { z } from "zod";
-import { db, getOrCreatePreferences } from "@/db";
-import { chatMessages, fixedBlocks, goals } from "@/db/schema";
-import { isApiKeyConfigured, withModelFallback } from "@/lib/ai/provider";
+import { BRAND_CONFIG } from "@/config/brand";
+import { getPgDb } from "@/db/pg";
 import { buildChatSystemPrompt } from "@/lib/ai/prompts";
+import { withModelFallback } from "@/lib/ai/provider";
 import { analyzeAndSaveSubjectImage } from "@/lib/ai/subject-vault";
 import {
   buildStudyFlowTools,
   type ToolExecutionSummary,
 } from "@/lib/ai/tools";
+import { validationError } from "@/lib/http/errors";
+import { parseJsonBody } from "@/lib/http/request";
+import {
+  errorResponse,
+  getOrCreateRequestId,
+  okResponse,
+} from "@/lib/http/response";
+import { assertRawUploadSize } from "@/lib/storage/media-validator";
+import { requireWorkspaceContext } from "@/server/auth/workspace-context";
+import { logEvent } from "@/server/logger";
+import {
+  clearChatMessagesInWorkspace,
+  insertChatMessageInWorkspace,
+  listChatMessagesByWorkspace,
+  listRecentChatMessagesByWorkspace,
+  toChatMessageDTO,
+} from "@/server/repositories/chat-messages.repository";
+import { listFixedBlocksByWorkspace } from "@/server/repositories/fixed-blocks.repository";
+import { listGoalsByWorkspace } from "@/server/repositories/goals.repository";
+import { getOrCreatePreferencesForWorkspace } from "@/server/repositories/preferences.repository";
+import {
+  extractAiSdkUsage,
+  recordAuxiliaryAiUsage,
+  runGuardedAiExecution,
+} from "@/server/services/ai-guard.service";
 
-const MAX_CHAT_IMAGE_BYTES = 10 * 1024 * 1024; // 10MB
+const ROUTE = "/api/chat";
 
-const sendChatSchema = z.object({
-  message: z.string().trim().min(1, "Vui lòng nhập nội dung").max(2000),
+const listQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.coerce.number().int().positive().optional(),
 });
 
-interface StoredToolMeta {
-  usedModelId?: string;
-  attachedImageUrl?: string | null;
-  toolResults?: ToolExecutionSummary[];
-}
-
-function parseToolMeta(raw: string | null): StoredToolMeta {
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw) as StoredToolMeta;
-  } catch {
-    return {};
-  }
-}
-
-function buildFallbackToolReply(toolResults: ToolExecutionSummary[]): string {
-  return toolResults.map((t) => `• **${t.title}**: ${t.summary}`).join("\n");
-}
+const sendChatSchema = z
+  .object({
+    message: z.string().trim().min(1, "Vui lòng nhập nội dung").max(2000),
+  })
+  .strict();
 
 const CATEGORY_VN_LABEL: Record<string, string> = {
   bonus_point: "Điểm cộng / Lên bảng",
@@ -46,81 +56,143 @@ const CATEGORY_VN_LABEL: Record<string, string> = {
   resource: "Tài liệu / Ghi chú",
 };
 
-export async function GET() {
-  const rows = db
-    .select()
-    .from(chatMessages)
-    .orderBy(asc(chatMessages.createdAt))
-    .all();
-
-  return NextResponse.json({
-    messages: rows.map((row) => {
-      const meta = parseToolMeta(row.toolCallsJson);
-      return {
-        id: row.id,
-        role: row.role,
-        content: row.content,
-        createdAt: row.createdAt.getTime(),
-        usedModelId: meta.usedModelId ?? null,
-        attachedImageUrl: meta.attachedImageUrl ?? null,
-        toolResults: meta.toolResults ?? [],
-      };
-    }),
-  });
+function buildFallbackToolReply(toolResults: ToolExecutionSummary[]): string {
+  return toolResults.map((t) => `• **${t.title}**: ${t.summary}`).join("\n");
 }
 
-export async function DELETE() {
-  db.delete(chatMessages).run();
-  return NextResponse.json({ cleared: true });
+export async function GET(request: Request) {
+  const requestId = getOrCreateRequestId(request);
+  const startedAtMs = Date.now();
+  try {
+    const ctx = await requireWorkspaceContext(request);
+    const { searchParams } = new URL(request.url);
+    const parsed = listQuerySchema.safeParse({
+      limit: searchParams.get("limit") || undefined,
+      cursor: searchParams.get("cursor") || undefined,
+    });
+    if (!parsed.success) {
+      throw validationError(
+        "Tham số truy vấn lịch sử chat không hợp lệ.",
+        parsed.error.flatten()
+      );
+    }
+
+    const { rows, hasMore, nextCursor } = await listChatMessagesByWorkspace(
+      getPgDb(),
+      ctx.workspaceId,
+      {
+        limit: parsed.data.limit,
+        beforeCreatedAt: parsed.data.cursor
+          ? new Date(parsed.data.cursor)
+          : undefined,
+      }
+    );
+
+    logEvent({
+      level: "info",
+      requestId,
+      route: `GET ${ROUTE}`,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+      status: 200,
+      latencyMs: Date.now() - startedAtMs,
+    });
+
+    return okResponse(
+      { messages: rows.map(toChatMessageDTO) },
+      {
+        requestId,
+        meta: {
+          pagination: {
+            limit: parsed.data.limit,
+            hasMore,
+            nextCursor,
+          },
+        },
+      }
+    );
+  } catch (error) {
+    return errorResponse(error, {
+      requestId,
+      route: `GET ${ROUTE}`,
+      startedAtMs,
+    });
+  }
+}
+
+export async function DELETE(request: Request) {
+  const requestId = getOrCreateRequestId(request);
+  const startedAtMs = Date.now();
+  try {
+    const ctx = await requireWorkspaceContext(request);
+    const res = await clearChatMessagesInWorkspace(getPgDb(), ctx.workspaceId);
+
+    logEvent({
+      level: "info",
+      requestId,
+      route: `DELETE ${ROUTE}`,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+      status: 200,
+      latencyMs: Date.now() - startedAtMs,
+    });
+
+    return okResponse(
+      { cleared: true, deletedCount: res.deletedCount },
+      { requestId }
+    );
+  } catch (error) {
+    return errorResponse(error, {
+      requestId,
+      route: `DELETE ${ROUTE}`,
+      startedAtMs,
+    });
+  }
 }
 
 export async function POST(request: Request) {
+  const requestId = getOrCreateRequestId(request);
+  const startedAtMs = Date.now();
   try {
+    const ctx = await requireWorkspaceContext(request);
+    const pgDb = getPgDb();
     const contentType = request.headers.get("content-type") || "";
     const nowMs = Date.now();
 
     // =========================================================================
-    // NHÁNH ĐA PHƯƠNG THỨC: Sinh viên quăng ảnh + câu lệnh vào Chat AI
-    // -> Lưu ảnh cục bộ + Gemini Vision phân tích & xếp thẳng vào đúng Môn học!
+    // NHÁNH ĐA PHƯƠNG THỨC: Ảnh + câu lệnh -> Lưu ảnh + Vision OCR + Auto-Schedule
     // =========================================================================
     if (contentType.includes("multipart/form-data")) {
       const formData = await request.formData();
       const file = formData.get("file");
       const rawMessage = String(formData.get("message") || "").trim();
 
-      if (!(file instanceof File) || !file.type.startsWith("image/")) {
-        return NextResponse.json(
-          { error: "Vui lòng đính kèm tệp ảnh hợp lệ (PNG, JPG, WEBP)." },
-          { status: 400 }
+      if (!(file instanceof File)) {
+        throw validationError(
+          "Vui lòng đính kèm tệp ảnh hợp lệ (PNG, JPG, WEBP)."
         );
       }
+      assertRawUploadSize(file.size);
 
-      if (file.size > MAX_CHAT_IMAGE_BYTES) {
-        return NextResponse.json(
-          { error: "Ảnh quá lớn (tối đa 10MB)." },
-          { status: 400 }
-        );
-      }
-
-      const userText = rawMessage || "Lưu ảnh minh chứng này vào đúng môn học giúp mình";
-      const saved = await analyzeAndSaveSubjectImage({
+      const userText =
+        rawMessage || "Lưu ảnh minh chứng này vào đúng môn học giúp mình";
+      const saved = await analyzeAndSaveSubjectImage(pgDb, ctx, {
         file,
         userInstruction: userText,
         autoScheduleIfDetected: true,
       });
 
-      const userMessageId = crypto.randomUUID();
-      db.insert(chatMessages)
-        .values({
-          id: userMessageId,
+      const userMsgRow = await insertChatMessageInWorkspace(
+        pgDb,
+        ctx.workspaceId,
+        ctx.userId,
+        {
           role: "user",
           content: userText,
-          toolCallsJson: JSON.stringify({
-            attachedImageUrl: saved.item.imagePath,
-          } satisfies StoredToolMeta),
+          toolCalls: { attachedImageUrl: saved.item.imagePath },
           createdAt: new Date(nowMs),
-        })
-        .run();
+        }
+      );
 
       const catLabel =
         CATEGORY_VN_LABEL[saved.item.category] || "Tài liệu môn học";
@@ -183,104 +255,83 @@ export async function POST(request: Request) {
       const assistantText = `Mình đã lưu ảnh gốc vào **Kho môn ${saved.subject.name}**${
         saved.createdNewSubject ? " *(vừa tự tạo môn mới)*" : ""
       } thuộc mục **${catLabel}**!\n• **Tiêu đề:** ${saved.item.title}${
-        saved.item.scoreValue ? `\n• **Điểm ghi nhận:** ${saved.item.scoreValue}` : ""
+        saved.item.scoreValue
+          ? `\n• **Điểm ghi nhận:** ${saved.item.scoreValue}`
+          : ""
       }\n• **AI đọc từ ảnh:** ${saved.item.aiSummary}${scheduleSentence}`;
 
-      const assistantMessageId = crypto.randomUUID();
-      const assistantCreatedAt = Date.now();
-      db.insert(chatMessages)
-        .values({
-          id: assistantMessageId,
+      const assistantMsgRow = await insertChatMessageInWorkspace(
+        pgDb,
+        ctx.workspaceId,
+        ctx.userId,
+        {
           role: "assistant",
           content: assistantText,
-          toolCallsJson: JSON.stringify({
+          toolCalls: {
             usedModelId: saved.usedModelId ?? "local-vault",
             toolResults: toolResultsList,
-          } satisfies StoredToolMeta),
-          createdAt: new Date(assistantCreatedAt),
-        })
-        .run();
+          },
+          createdAt: new Date(Date.now()),
+        }
+      );
 
-      return NextResponse.json({
-        userMessage: {
-          id: userMessageId,
-          role: "user",
-          content: userText,
-          createdAt: nowMs,
-          usedModelId: null,
-          attachedImageUrl: saved.item.imagePath,
-          toolResults: [],
-        },
-        assistantMessage: {
-          id: assistantMessageId,
-          role: "assistant",
-          content: assistantText,
-          createdAt: assistantCreatedAt,
-          usedModelId: saved.usedModelId ?? "local-vault",
-          attachedImageUrl: null,
-          toolResults: toolResultsList,
-        },
-        usedModelId: saved.usedModelId,
-        scheduleMutated: Boolean(autoPlan),
-        subjectsMutated: true,
+      logEvent({
+        level: "info",
+        requestId,
+        route: `POST ${ROUTE}`,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+        status: 200,
+        modelId: saved.usedModelId ?? undefined,
+        fallbackUsed: saved.fallbackUsed,
+        latencyMs: Date.now() - startedAtMs,
       });
-    }
 
-    // =========================================================================
-    // NHÁNH CHAT VĂN BẢN / GIỌNG NÓI + TOOL CALLING 2 PHA (Gemini 3.x)
-    // =========================================================================
-    if (!isApiKeyConfigured()) {
-      return NextResponse.json(
+      return okResponse(
         {
-          error:
-            "Chưa điền GOOGLE_GENERATIVE_AI_API_KEY thật trong .env.local. Hãy dán key AIza... từ Google AI Studio vào .env.local rồi khởi động lại server.",
+          userMessage: toChatMessageDTO(userMsgRow),
+          assistantMessage: toChatMessageDTO(assistantMsgRow),
+          usedModelId: saved.usedModelId,
+          scheduleMutated: Boolean(autoPlan),
+          subjectsMutated: true,
         },
-        { status: 500 }
+        {
+          requestId,
+          meta: { quota: saved.quota ?? null },
+        }
       );
     }
 
-    const body = await request.json();
+    // =========================================================================
+    // NHÁNH CHAT VĂN BẢN / GIỌNG NÓI + TWO-PHASE TOOL CALLING (maxSteps: 1, ADR-002)
+    // =========================================================================
+    const body = await parseJsonBody(request);
     const parsed = sendChatSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Tin nhắn không hợp lệ", details: parsed.error.flatten() },
-        { status: 400 }
-      );
+      throw validationError("Tin nhắn không hợp lệ.", parsed.error.flatten());
     }
 
-    const userMessageId = crypto.randomUUID();
     const userText = parsed.data.message;
+    const previousRows = await listRecentChatMessagesByWorkspace(
+      pgDb,
+      ctx.workspaceId,
+      10
+    );
 
-    const previousRows = db
-      .select()
-      .from(chatMessages)
-      .orderBy(asc(chatMessages.createdAt))
-      .all()
-      .slice(-10);
-
-    db.insert(chatMessages)
-      .values({
-        id: userMessageId,
-        role: "user",
-        content: userText,
-        toolCallsJson: null,
-        createdAt: new Date(nowMs),
-      })
-      .run();
-
-    const pref = await getOrCreatePreferences();
-    const allFixed = db.select().from(fixedBlocks).all();
-    const activeGoals = db
-      .select()
-      .from(goals)
-      .where(ne(goals.status, "archived"))
-      .all();
+    const [pref, allFixed, allGoals] = await Promise.all([
+      getOrCreatePreferencesForWorkspace(pgDb, ctx.workspaceId, ctx.userId),
+      listFixedBlocksByWorkspace(pgDb, ctx.workspaceId),
+      listGoalsByWorkspace(pgDb, ctx.workspaceId),
+    ]);
+    const activeGoals = allGoals.filter((g) => g.status !== "archived");
 
     const systemPrompt = buildChatSystemPrompt({
       nowMs,
       preferences: pref,
       fixedBlocks: allFixed,
       activeGoals,
+      persona: ctx.persona,
+      timezone: ctx.timezone,
     });
 
     const coreMessages: CoreMessage[] = [
@@ -295,29 +346,64 @@ export async function POST(request: Request) {
 
     const collectedToolResults: ToolExecutionSummary[] = [];
 
-    const { result: step1, usedModelId } = await withModelFallback(
-      ["primary", "fast", "fallback", "vision"],
-      async (model, _modelId, _tier, abortSignal) => {
-        collectedToolResults.length = 0;
-        const tools = buildStudyFlowTools(nowMs, collectedToolResults);
+    // PHA 1: BẮT BUỘC giữ maxSteps: 1 để bảo toàn thought_signature trên Gemini 3.x (ADR-002)
+    // AI Cost Guard: Rate limit + BYOK/Managed + Atomic Quota Reserve + Refund khi lỗi 5xx
+    const guardedStep1 = await runGuardedAiExecution(pgDb, ctx, {
+      actionType: "chat",
+      quotaBucket: "ai_credits_monthly",
+      execute: (runtime) =>
+        withModelFallback(
+          ["primary", "fast", "fallback", "vision"],
+          async (model, _modelId, _tier, abortSignal) => {
+            collectedToolResults.length = 0;
+            const tools = buildStudyFlowTools(
+              pgDb,
+              ctx,
+              nowMs,
+              collectedToolResults,
+              runtime
+            );
 
-        return generateText({
-          model,
-          system: systemPrompt,
-          messages: coreMessages,
-          tools,
-          maxSteps: 1,
-          maxRetries: 0,
-          abortSignal,
-          temperature: 0.25,
-        });
-      },
-      { timeoutMs: 18_000 }
+            return generateText({
+              model,
+              system: systemPrompt,
+              messages: coreMessages,
+              tools,
+              maxSteps: 1,
+              maxRetries: 0,
+              abortSignal,
+              temperature: 0.25,
+            });
+          },
+          {
+            timeoutMs: 18_000,
+            apiKey: runtime.apiKey,
+            keySource: runtime.keySource,
+          }
+        ),
+    });
+
+    const step1Result = guardedStep1.result;
+    const usedModelId = guardedStep1.usedModelId;
+    const fallbackUsed = guardedStep1.fallbackUsed;
+
+    const userMsgRow = await insertChatMessageInWorkspace(
+      pgDb,
+      ctx.workspaceId,
+      ctx.userId,
+      {
+        role: "user",
+        content: userText,
+        toolCalls: null,
+        createdAt: new Date(nowMs),
+      }
     );
 
-    let assistantText = step1.text.trim();
+    let assistantText = step1Result.text.trim();
 
+    // PHA 2: Plain-text summary (không truyền tools, dùng chung runtime & quotaCost = 0)
     if (!assistantText && collectedToolResults.length > 0) {
+      const step2StartMs = Date.now();
       try {
         const compactResults = collectedToolResults.map((t) => ({
           tool: t.toolName,
@@ -326,15 +412,16 @@ export async function POST(request: Request) {
           data: t.data,
         }));
 
-        const { result: step2 } = await withModelFallback(
-          ["primary", "fast", "fallback"],
-          async (model, _modelId, _tier, abortSignal) =>
-            generateText({
-              model,
-              maxRetries: 0,
-              abortSignal,
-              temperature: 0.35,
-              prompt: `Bạn là StudyFlow AI (trợ lý học tập cho sinh viên LHU).
+        const { result: step2, usedModelId: step2ModelId } =
+          await withModelFallback(
+            ["primary", "fast", "fallback"],
+            async (model, _modelId, _tier, abortSignal) =>
+              generateText({
+                model,
+                maxRetries: 0,
+                abortSignal,
+                temperature: 0.35,
+                prompt: `Bạn là ${BRAND_CONFIG.appName} (trợ lý học tập cho sinh viên ${BRAND_CONFIG.defaultInstitution}).
 Sinh viên vừa nhắn: "${userText}"
 
 Hệ thống đã thực thi xong các hành động sau (dữ liệu thật 100%):
@@ -345,13 +432,33 @@ Hãy viết câu trả lời tiếng Việt ngắn gọn (3–5 dòng), rõ ràn
 - Nếu kết quả có \`grade.hasExamScore === false\`, BẮT BUỘC ghi rõ rằng vì chưa có điểm kiểm tra giữa kỳ nên hệ thống tạm ước tính từ nền 7.0 + điểm cộng (khuyên sinh viên nhập/chụp điểm giữa kỳ để tính chính xác tuyệt đối).
 - Nếu có \`overload.isOverloaded: true\`, nêu rõ số phút thiếu và gợi ý nhanh cách xử lý.
 - Kết bằng 1 câu động viên ngắn gọn.`,
-            }),
-          { timeoutMs: 12_000 }
-        );
+              }),
+            {
+              timeoutMs: 12_000,
+              apiKey: guardedStep1.runtime.apiKey,
+              keySource: guardedStep1.runtime.keySource,
+            }
+          );
 
         assistantText = step2.text.trim();
-      } catch (summaryErr) {
-        console.warn("[StudyFlow AI] Summary phase fallback:", summaryErr);
+        await recordAuxiliaryAiUsage(pgDb, ctx, {
+          actionType: "chat",
+          modelId: step2ModelId,
+          keySource: guardedStep1.keySource,
+          usage: extractAiSdkUsage(step2),
+          status: "success",
+          latencyMs: Date.now() - step2StartMs,
+        });
+      } catch {
+        await recordAuxiliaryAiUsage(pgDb, ctx, {
+          actionType: "chat",
+          modelId: "phase2-fallback",
+          keySource: guardedStep1.keySource,
+          status: "error",
+          errorCode: "PHASE2_FALLBACK",
+          latencyMs: Date.now() - step2StartMs,
+        });
+        // Fallback deterministically below
       }
     }
 
@@ -362,22 +469,20 @@ Hãy viết câu trả lời tiếng Việt ngắn gọn (3–5 dòng), rõ ràn
           : "Mình đã tiếp nhận yêu cầu của bạn!";
     }
 
-    const assistantMessageId = crypto.randomUUID();
-    const assistantCreatedAt = Date.now();
-    const metaPayload: StoredToolMeta = {
-      usedModelId,
-      toolResults: collectedToolResults,
-    };
-
-    db.insert(chatMessages)
-      .values({
-        id: assistantMessageId,
+    const assistantMsgRow = await insertChatMessageInWorkspace(
+      pgDb,
+      ctx.workspaceId,
+      ctx.userId,
+      {
         role: "assistant",
         content: assistantText,
-        toolCallsJson: JSON.stringify(metaPayload),
-        createdAt: new Date(assistantCreatedAt),
-      })
-      .run();
+        toolCalls: {
+          usedModelId,
+          toolResults: collectedToolResults,
+        },
+        createdAt: new Date(Date.now()),
+      }
+    );
 
     const scheduleMutated = collectedToolResults.some((t) => t.mutatedSchedule);
     const subjectsMutated = collectedToolResults.some(
@@ -386,39 +491,37 @@ Hãy viết câu trả lời tiếng Việt ngắn gọn (3–5 dòng), rõ ràn
         t.toolName === "generateSubjectCramSheet"
     );
 
-    return NextResponse.json({
-      userMessage: {
-        id: userMessageId,
-        role: "user",
-        content: userText,
-        createdAt: nowMs,
-        usedModelId: null,
-        attachedImageUrl: null,
-        toolResults: [],
-      },
-      assistantMessage: {
-        id: assistantMessageId,
-        role: "assistant",
-        content: assistantText,
-        createdAt: assistantCreatedAt,
-        usedModelId,
-        attachedImageUrl: null,
-        toolResults: collectedToolResults,
-      },
-      usedModelId,
-      scheduleMutated,
-      subjectsMutated,
+    logEvent({
+      level: "info",
+      requestId,
+      route: `POST ${ROUTE}`,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+      status: 200,
+      modelId: usedModelId,
+      fallbackUsed,
+      latencyMs: Date.now() - startedAtMs,
     });
-  } catch (error) {
-    console.error("[StudyFlow AI] /api/chat error:", error);
-    return NextResponse.json(
+
+    return okResponse(
       {
-        error:
-          error instanceof Error
-            ? `Không thể kết nối AI: ${error.message}`
-            : "Đã có lỗi xảy ra khi xử lý tin nhắn AI.",
+        userMessage: toChatMessageDTO(userMsgRow),
+        assistantMessage: toChatMessageDTO(assistantMsgRow),
+        usedModelId,
+        keySource: guardedStep1.keySource,
+        scheduleMutated,
+        subjectsMutated,
       },
-      { status: 500 }
+      {
+        requestId,
+        meta: { quota: guardedStep1.quota },
+      }
     );
+  } catch (error) {
+    return errorResponse(error, {
+      requestId,
+      route: `POST ${ROUTE}`,
+      startedAtMs,
+    });
   }
 }

@@ -10,6 +10,7 @@ import {
   UploadCloud,
   X,
 } from "lucide-react";
+import { apiFetch } from "@/lib/http/api-client";
 import { DAY_LABELS_FULL, type OcrBlockDraft } from "@/types/studyflow";
 
 interface TimetableUploadModalProps {
@@ -40,6 +41,10 @@ export function TimetableUploadModal({
   const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
     if (!selected) return;
+    if (selected.size > 5 * 1024 * 1024) {
+      setError("Ảnh vượt quá giới hạn 5MB. Vui lòng chọn ảnh nhẹ hơn.");
+      return;
+    }
     setFile(selected);
     setError(null);
     setSummary(null);
@@ -56,23 +61,20 @@ export function TimetableUploadModal({
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch("/api/timetable/parse", {
+      const json = await apiFetch<{
+        summary: string;
+        usedModelId?: string | null;
+        blocks?: Array<Omit<OcrBlockDraft, "id" | "selected">>;
+      }>("/api/timetable/parse", {
         method: "POST",
         body: formData,
       });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Không thể đọc ảnh Thời khóa biểu.");
-      }
 
       setSummary(json.summary);
       setUsedModel(json.usedModelId || null);
       setBlocks(
         (json.blocks || []).map(
-          (
-            b: Omit<OcrBlockDraft, "id" | "selected">,
-            idx: number
-          ): OcrBlockDraft => ({
+          (b, idx): OcrBlockDraft => ({
             ...b,
             id: `ocr-${idx}-${Date.now()}`,
             selected: true,
@@ -106,7 +108,11 @@ export function TimetableUploadModal({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch("/api/fixed-blocks/bulk", {
+      const data = await apiFetch<{
+        insertedCount: number;
+        rescheduleReport?: { cancelledCount?: number } | null;
+        syncedSubjects?: { createdCount?: number; updatedCount?: number };
+      }>("/api/fixed-blocks/bulk", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -124,23 +130,20 @@ export function TimetableUploadModal({
             code: b.code?.trim() || null,
           })),
         }),
+        fallbackErrorMessage: "Không thể lưu Thời khóa biểu.",
       });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Không thể lưu Thời khóa biểu.");
-      }
 
-      const movedCount = json.rescheduleReport?.cancelledCount ?? 0;
-      const subjCreated = json.syncedSubjects?.createdCount ?? 0;
-      const subjUpdated = json.syncedSubjects?.updatedCount ?? 0;
+      const movedCount = data.rescheduleReport?.cancelledCount ?? 0;
+      const subjCreated = data.syncedSubjects?.createdCount ?? 0;
+      const subjUpdated = data.syncedSubjects?.updatedCount ?? 0;
       const syncNote =
         subjCreated + subjUpdated > 0
           ? ` · Đồng bộ ${subjCreated} môn mới & cập nhật ${subjUpdated} môn (phòng/GV)`
           : "";
       const msg =
         movedCount > 0
-          ? `Đã lưu ${json.insertedCount} khung TKB, dời ${movedCount} phiên trùng${syncNote}!`
-          : `Đã lưu ${json.insertedCount} khung TKB cố định${syncNote}!`;
+          ? `Đã lưu ${data.insertedCount} khung TKB, dời ${movedCount} phiên trùng${syncNote}!`
+          : `Đã lưu ${data.insertedCount} khung TKB cố định${syncNote}!`;
 
       onSaved(msg);
       onClose();
@@ -186,7 +189,7 @@ export function TimetableUploadModal({
                 {file ? file.name : "Chọn hoặc kéo ảnh TKB vào đây"}
               </span>
               <span className="mt-1 text-xs text-slate-500">
-                Hỗ trợ PNG, JPG, WEBP (tối đa 8MB)
+                Hỗ trợ PNG, JPG, WEBP (tối đa 5MB — tự nén WebP ≤ 400KB)
               </span>
               <input
                 type="file"

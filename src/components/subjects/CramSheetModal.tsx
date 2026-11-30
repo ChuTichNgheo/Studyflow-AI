@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import type { CramSheetResult } from "@/lib/ai/cram-sheet";
+import { apiFetch } from "@/lib/http/api-client";
 
 interface CramSheetModalProps {
   open: boolean;
@@ -44,16 +45,18 @@ export function CramSheetModal({
     if (!data || saving || isSaved) return;
     setSaving(true);
     try {
-      const res = await fetch(`/api/subjects/${data.subjectId}/cram-sheet`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ saveToVault: true }),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as CramSheetResult;
-        setSavedId(json.savedItemId || "saved");
-        await onSavedToVault();
-      }
+      const json = await apiFetch<CramSheetResult>(
+        `/api/subjects/${data.subjectId}/cram-sheet`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ saveToVault: true }),
+        }
+      );
+      setSavedId(json.savedItemId || "saved");
+      await onSavedToVault();
+    } catch {
+      // ignore transient save failure
     } finally {
       setSaving(false);
     }

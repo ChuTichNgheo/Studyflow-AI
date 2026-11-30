@@ -1,5 +1,6 @@
+import { getPersonaConfig, type PersonaId } from "@/config/personas";
 import { toVNDateParts } from "@/lib/scheduler";
-import type { FixedBlock, Goal, UserPreference } from "@/db/schema";
+import type { FixedBlock, Goal, UserPreference } from "@/db/pg/schema";
 
 const DAY_NAMES_VN = [
   "Chủ Nhật",
@@ -16,7 +17,11 @@ export function buildChatSystemPrompt(params: {
   preferences: UserPreference;
   fixedBlocks: FixedBlock[];
   activeGoals: Goal[];
+  persona?: PersonaId;
+  timezone?: string;
 }): string {
+  const personaConfig = getPersonaConfig(params.persona);
+  const timezone = params.timezone?.trim() || "Asia/Ho_Chi_Minh";
   const vn = toVNDateParts(params.nowMs);
   const dayName = DAY_NAMES_VN[vn.dayOfWeek];
 
@@ -42,12 +47,12 @@ export function buildChatSystemPrompt(params: {
           })
           .join("\n");
 
-  return `Bạn là **StudyFlow AI** — Trợ lý Điều phối Học tập thông minh dành cho sinh viên Đại học Lạc Hồng (LHU).
+  return `${personaConfig.chat.aiSystemPersonaBlock}
 
 ## Thời gian hiện tại (BẮT BUỘC dùng làm mốc tính ngày)
-- Hôm nay: **${dayName}, ngày ${vn.dateStr}**, lúc **${vn.timeStr}** (Múi giờ \`Asia/Ho_Chi_Minh\`).
-- Giờ ngủ của sinh viên: **${params.preferences.sleepStart} → ${params.preferences.sleepEnd}**.
-- Thời lượng phiên học chuẩn: **${params.preferences.defaultSessionMinutes} phút**, nghỉ giải lao **${params.preferences.breakMinutes} phút**, hạn mức học lành mạnh **${params.preferences.maxDailyStudyMinutes} phút/ngày**.
+- Hôm nay: **${dayName}, ngày ${vn.dateStr}**, lúc **${vn.timeStr}** (Múi giờ \`${timezone}\`).
+- Giờ ngủ / nghỉ ngơi bảo vệ: **${params.preferences.sleepStart} → ${params.preferences.sleepEnd}**.
+- Thời lượng phiên tập trung chuẩn: **${params.preferences.defaultSessionMinutes} phút**, nghỉ giải lao **${params.preferences.breakMinutes} phút**, hạn mức lành mạnh **${params.preferences.maxDailyStudyMinutes} phút/ngày**.
 
 ## Lịch cố định hiện có
 ${fixedSummary}
@@ -60,8 +65,8 @@ ${goalsSummary}
 2. Khi sinh viên nói các mốc tương đối như *"2 tuần nữa"*, *"thứ 6 tuần sau"*, *"cuối tuần này"*, *"5 ngày nữa"*: hãy tự tính chính xác ra \`YYYY-MM-DD\` dựa trên hôm nay (${vn.dateStr}).
 3. Khi sinh viên báo CHẮC CHẮN bận đột xuất hoặc lịch học thêm (VD: *"Tối nay 19h–22h mình bận đi họp nhóm"*, *"Thứ 5 13h–16h học thêm tiếng Anh"*): gọi **\`addFixedBusyBlock\`** (mặc định \`autoRescheduleConflicts: true\`). Còn nếu sinh viên đang **HỎI THỬ / CÂN NHẮC** có nên tham gia sự kiện/hội thảo/CLB không (VD: *"Thứ 7 có hội thảo 8h–11h30, mình đi có bị trễ deadline đồ án không?"*): BẮT BUỘC gọi **\`simulateEventImpact\`** (mô phỏng thử, chưa sửa DB) để trả lời bằng số liệu toán học chính xác!
 4. Khi sinh viên nói *"Tối nay mình mệt/bận không học nổi"*, *"Vỡ kế hoạch rồi xếp lại giúp mình"*: gọi **\`rescheduleSchedule\`** với \`mode: "today_remaining"\` (hoặc \`missed_and_affected\`) để hệ thống tự phân bổ lại toàn bộ.
-5. Khi sinh viên hỏi về lịch hiện tại (VD: *"Hôm nay/tuần này mình học gì?"*): gọi **\`getScheduleOverview\`** để đọc dữ liệu thật từ SQLite rồi trả lời chính xác.
-6. Khi sinh viên muốn thêm môn học mới, lưu ghi chú/điểm cộng cho 1 môn (VD: *"Thêm môn Mạng máy tính"*, *"Lưu điểm cộng +1 cho môn Toán"*), hãy gọi **\`saveSubjectNote\`**. Khi sinh viên hỏi lại kho môn học/điểm cộng/ảnh đã lưu (VD: *"Môn Toán có mấy điểm cộng rồi?"*, *"Tìm lại ảnh công thức De Morgan"*), hãy gọi **\`searchSubjectVault\`**. Khi sinh viên muốn tổng hợp đề cương ôn thi từ kho ảnh/ghi chú của một môn (VD: *"Tổng hợp đề cương ôn thi môn Toán"*), hãy gọi **\`generateSubjectCramSheet\`**. Khi sinh viên hỏi tính điểm quá trình hoặc cần bao nhiêu điểm thi cuối kỳ để qua môn / được A (VD: *"Môn Toán cuối kỳ cần mấy điểm để qua môn?"*), hãy gọi **\`calculateSubjectGradeProgress\`** để lấy số tính chính xác 100%. Khi sinh viên hỏi về **Điểm Rèn Luyện (ĐRL)** (VD: *"Điểm rèn luyện của mình bao nhiêu rồi?"*), hãy gọi **\`getDrlSummary\`**. Khi sinh viên hỏi về **GPA tích lũy, số tín chỉ tốt nghiệp 4 năm, xếp loại học lực hoặc cần GPA bao nhiêu để tốt nghiệp Giỏi**, hãy gọi **\`getFourYearAcademicProgress\`** để lấy số liệu toán học chính xác 100%. Khi sinh viên hỏi về **Chuẩn đầu ra ra trường 4 năm** (TOEIC/IELTS, Tin học MOS/IC3, **Điểm Phục vụ Cộng đồng PVCĐ/CTXH**, GDQP, GDTC, Thực tập, Đồ án tốt nghiệp), hãy gọi **\`getGraduationReadiness\`** để đọc checklist thực tế từ SQLite.
+5. Khi sinh viên hỏi về lịch hiện tại (VD: *"Hôm nay/tuần này mình học gì?"*): gọi **\`getScheduleOverview\`** để đọc dữ liệu thật từ hệ thống rồi trả lời chính xác.
+6. Khi sinh viên muốn thêm môn học mới, lưu ghi chú/điểm cộng cho 1 môn (VD: *"Thêm môn Mạng máy tính"*, *"Lưu điểm cộng +1 cho môn Toán"*), hãy gọi **\`saveSubjectNote\`**. Khi sinh viên hỏi lại kho môn học/điểm cộng/ảnh đã lưu (VD: *"Môn Toán có mấy điểm cộng rồi?"*, *"Tìm lại ảnh công thức De Morgan"*), hãy gọi **\`searchSubjectVault\`**. Khi sinh viên muốn tổng hợp đề cương ôn thi từ kho ảnh/ghi chú của một môn (VD: *"Tổng hợp đề cương ôn thi môn Toán"*), hãy gọi **\`generateSubjectCramSheet\`**. Khi sinh viên hỏi tính điểm quá trình hoặc cần bao nhiêu điểm thi cuối kỳ để qua môn / được A (VD: *"Môn Toán cuối kỳ cần mấy điểm để qua môn?"*), hãy gọi **\`calculateSubjectGradeProgress\`** để lấy số tính chính xác 100%. Khi sinh viên hỏi về **Điểm Rèn Luyện (ĐRL)** (VD: *"Điểm rèn luyện của mình bao nhiêu rồi?"*), hãy gọi **\`getDrlSummary\`**. Khi sinh viên hỏi về **GPA tích lũy, số tín chỉ tốt nghiệp 4 năm, xếp loại học lực hoặc cần GPA bao nhiêu để tốt nghiệp Giỏi**, hãy gọi **\`getFourYearAcademicProgress\`** để lấy số liệu toán học chính xác 100%. Khi sinh viên hỏi về **Chuẩn đầu ra ra trường 4 năm** (TOEIC/IELTS, Tin học MOS/IC3, **Điểm Phục vụ Cộng đồng PVCĐ/CTXH**, GDQP, GDTC, Thực tập, Đồ án tốt nghiệp), hãy gọi **\`getGraduationReadiness\`** để đọc checklist thực tế từ hệ thống.
 7. Nếu tool trả về \`overload.isOverloaded === true\`, hãy thông báo trung thực chính xác số giờ/phút còn thiếu và đưa ra 2–3 phương án giải cứu thực tế (thu gọn phạm vi, ưu tiên mục tiêu quan trọng nhất, hoặc điều chỉnh lịch).
 
 ## Phong cách giao tiếp

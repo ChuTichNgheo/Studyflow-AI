@@ -14,15 +14,20 @@ import {
   HeartHandshake,
   Loader2,
   Pencil,
+  QrCode,
   ShieldCheck,
   Sparkles,
   X,
 } from "lucide-react";
+import { usePersona } from "@/components/persona/PersonaProvider";
 import { PortfolioModal } from "./PortfolioModal";
+import { PublicCvStudioModal } from "./PublicCvStudioModal";
+import { apiFetch } from "@/lib/http/api-client";
 import {
   computeGraduationReadiness,
   computeMilestoneProgressPercent,
   extractCommunityServicePointsFromItems,
+  type GraduationMilestoneInput,
   type MilestoneStatus,
 } from "@/lib/graduation/readiness";
 import { computeDrlSummary, isDrlSubjectName } from "@/lib/subjects/drl";
@@ -32,6 +37,7 @@ import type { GraduationMilestoneDTO, SubjectDTO } from "@/types/studyflow";
 interface RoadmapWorkspaceProps {
   subjects: SubjectDTO[];
   milestones: GraduationMilestoneDTO[];
+  onRefreshSubjects: () => Promise<void>;
   onRefreshMilestones: () => Promise<void>;
   onAskAiPrompt: (prompt: string) => void;
   onNotifyToast: (msg: string) => void;
@@ -61,7 +67,7 @@ const STATUS_META: Record<
   },
 };
 
-function getAiPlanPromptForMilestone(m: GraduationMilestoneDTO): string | null {
+function getAiPlanPromptForMilestone(m: GraduationMilestoneInput): string | null {
   if (m.key === "english_cert") {
     return `Lập kế hoạch ôn thi ${m.title} (mục tiêu ${m.targetValue} ${m.unit}) trong 4 tuần tới song song với thời khóa biểu hiện tại giúp mình!`;
   }
@@ -80,13 +86,16 @@ function getAiPlanPromptForMilestone(m: GraduationMilestoneDTO): string | null {
 export function RoadmapWorkspace({
   subjects,
   milestones,
+  onRefreshSubjects,
   onRefreshMilestones,
   onAskAiPrompt,
   onNotifyToast,
 }: RoadmapWorkspaceProps) {
+  const persona = usePersona();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
-  const [editing, setEditing] = useState<GraduationMilestoneDTO | null>(null);
+  const [publicCvOpen, setPublicCvOpen] = useState(false);
+  const [editing, setEditing] = useState<GraduationMilestoneInput | null>(null);
   const [editCurrent, setEditCurrent] = useState("0");
   const [editTarget, setEditTarget] = useState("1");
   const [editUnit, setEditUnit] = useState("");
@@ -141,14 +150,38 @@ export function RoadmapWorkspace({
     });
   }, [subjects, milestones]);
 
-  const pvcdMilestone = readiness.milestones.find(
-    (m) => m.key === "community_service"
-  );
-  const otherMilestones = readiness.milestones.filter(
-    (m) => m.key !== "community_service"
-  );
+  const pvcdMilestone = persona.modules.showPvcdProgress
+    ? readiness.milestones.find((m) => m.key === "community_service")
+    : undefined;
+  const otherMilestones = pvcdMilestone
+    ? readiness.milestones.filter((m) => m.key !== "community_service")
+    : readiness.milestones;
 
-  const openEditModal = (m: GraduationMilestoneDTO) => {
+  const milestoneCompletedCount = readiness.milestones.filter(
+    (m) => m.status === "completed"
+  ).length;
+  const milestoneOnlyPercent =
+    readiness.milestones.length > 0
+      ? Math.round(
+          (readiness.milestones.reduce(
+            (acc, m) => acc + computeMilestoneProgressPercent(m),
+            0
+          ) /
+            (readiness.milestones.length * 100)) *
+            100
+        )
+      : 0;
+  const displayPercent = persona.modules.showGpaTracker
+    ? readiness.overallPercent
+    : milestoneOnlyPercent;
+  const displayCompleted = persona.modules.showGpaTracker
+    ? readiness.completedItems
+    : milestoneCompletedCount;
+  const displayTotal = persona.modules.showGpaTracker
+    ? readiness.totalItems
+    : readiness.milestones.length;
+
+  const openEditModal = (m: GraduationMilestoneInput) => {
     setEditing(m);
     setEditCurrent(String(m.currentValue));
     setEditTarget(String(m.targetValue));
@@ -159,21 +192,23 @@ export function RoadmapWorkspace({
   };
 
   const quickPatchMilestone = async (
-    m: GraduationMilestoneDTO,
+    m: GraduationMilestoneInput,
     patch: Record<string, unknown>,
     toastMsg: string
   ) => {
     setBusyId(m.id);
     try {
-      const res = await fetch(`/api/graduation/${m.id}`, {
+      await apiFetch(`/api/graduation/${m.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
-      if (res.ok) {
-        await onRefreshMilestones();
-        onNotifyToast(toastMsg);
-      }
+      await onRefreshMilestones();
+      onNotifyToast(toastMsg);
+    } catch (err) {
+      onNotifyToast(
+        err instanceof Error ? err.message : "Không thể cập nhật tiến độ."
+      );
     } finally {
       setBusyId(null);
     }
@@ -191,7 +226,7 @@ export function RoadmapWorkspace({
 
     setSavingEdit(true);
     try {
-      const res = await fetch(`/api/graduation/${editing.id}`, {
+      await apiFetch(`/api/graduation/${editing.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -203,11 +238,13 @@ export function RoadmapWorkspace({
           notes: editNotes.trim() || null,
         }),
       });
-      if (res.ok) {
-        await onRefreshMilestones();
-        setEditing(null);
-        onNotifyToast(`Đã cập nhật "${editing.title}"!`);
-      }
+      await onRefreshMilestones();
+      setEditing(null);
+      onNotifyToast(`Đã cập nhật "${editing.title}"!`);
+    } catch (err) {
+      onNotifyToast(
+        err instanceof Error ? err.message : "Không thể cập nhật mốc tốt nghiệp."
+      );
     } finally {
       setSavingEdit(false);
     }
@@ -221,32 +258,42 @@ export function RoadmapWorkspace({
           <div>
             <h2 className="flex items-center gap-2 text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
               <GraduationCap className="h-4.5 w-4.5 text-emerald-600" />
-              Lộ trình 4 năm & Chuẩn đầu ra Tốt nghiệp
+              {persona.roadmap.sectionTitle}
             </h2>
             <p className="text-[11px] text-slate-500">
-              Theo dõi trọn bộ điều kiện ra trường đúng hạn: Tín chỉ, GPA, ĐRL, Điểm Phục vụ Cộng đồng, Ngoại ngữ, Tin học, GDQP/GDTC, Thực tập & Đồ án TN
+              {persona.roadmap.sectionSubtitle}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
+            {persona.modules.showPublicCv && (
+              <button
+                type="button"
+                onClick={() => setPublicCvOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+              >
+                <QrCode className="h-3.5 w-3.5" />
+                Public CV &amp; QR
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPortfolioOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
             >
               <FileText className="h-3.5 w-3.5" />
-              Xuất CV / Portfolio 4 năm
+              {persona.roadmap.portfolioButtonLabel}
             </button>
             <button
               type="button"
               onClick={() =>
                 onAskAiPrompt(
-                  "Kiểm tra giúp mình chuẩn đầu ra 4 năm hiện còn thiếu những điều kiện gì và điểm phục vụ cộng đồng đang ở mức nào?"
+                  `Đánh giá giúp mình tiến độ các cột mốc hiện có trong "${persona.roadmap.sectionTitle}" và gợi ý ưu tiên tiếp theo!`
                 )
               }
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              Hỏi AI đánh giá ra trường
+              Hỏi AI đánh giá tiến độ
             </button>
           </div>
         </div>
@@ -254,23 +301,23 @@ export function RoadmapWorkspace({
 
       {/* Scrollable Body */}
       <div className="flex-1 space-y-5 overflow-y-auto p-5">
-        {/* 1. Overall Readiness Hero + 3 Live Auto Pillars */}
+        {/* 1. Overall Readiness Hero + Auto Pillars (controlled via persona.modules) */}
         <section className="rounded-2xl border border-emerald-200/80 bg-white p-4 shadow-2xs dark:border-emerald-900/60 dark:bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2.5">
                 <span className="text-2xl font-black tracking-tight text-emerald-700 dark:text-emerald-300">
-                  {readiness.overallPercent}%
+                  {displayPercent}%
                 </span>
                 <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200">
-                  {readiness.completedItems}/{readiness.totalItems} điều kiện đạt chuẩn
+                  {displayCompleted}/{displayTotal} cột mốc hoàn thành
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
-                Tiến độ tổng hợp tự động từ bảng điểm 4 năm, kho ĐRL và checklist chuẩn đầu ra LHU.
+                {persona.roadmap.summaryHeading}
               </p>
             </div>
-            {readiness.nextRecommendedActions[0] && (
+            {persona.modules.showGpaTracker && readiness.nextRecommendedActions[0] && (
               <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 px-3 py-1.5 text-[11px] font-medium text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
                 <strong>Ưu tiên tiếp:</strong> {readiness.nextRecommendedActions[0]}
               </div>
@@ -280,11 +327,12 @@ export function RoadmapWorkspace({
           <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
             <div
               className="h-full rounded-full bg-gradient-to-r from-blue-600 via-teal-500 to-emerald-500 transition-all duration-300"
-              style={{ width: `${readiness.overallPercent}%` }}
+              style={{ width: `${displayPercent}%` }}
             />
           </div>
 
-          {/* 3 Auto-Synced Pillars */}
+          {/* 3 Auto-Synced Student Pillars (only shown when persona enables GPA/ĐRL tracking) */}
+          {persona.modules.showGpaTracker && (
           <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
             {readiness.autoPillars.map((pillar) => (
               <div
@@ -312,6 +360,7 @@ export function RoadmapWorkspace({
               </div>
             ))}
           </div>
+          )}
         </section>
 
         {/* 2. Spotlight Card: Điểm Phục vụ Cộng đồng (PVCĐ / CTXH) */}
@@ -683,7 +732,24 @@ export function RoadmapWorkspace({
         open={portfolioOpen}
         onClose={() => setPortfolioOpen(false)}
         onNotifyToast={onNotifyToast}
+        onOpenPublicCvStudio={
+          persona.modules.showPublicCv
+            ? () => setPublicCvOpen(true)
+            : undefined
+        }
       />
+
+      {persona.modules.showPublicCv && (
+        <PublicCvStudioModal
+          open={publicCvOpen}
+          onClose={() => setPublicCvOpen(false)}
+          subjects={subjects}
+          milestones={milestones}
+          onRefreshSubjects={onRefreshSubjects}
+          onRefreshMilestones={onRefreshMilestones}
+          onNotifyToast={onNotifyToast}
+        />
+      )}
     </div>
   );
 }

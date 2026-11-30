@@ -1,41 +1,49 @@
 import { NextResponse } from "next/server";
-import { asc } from "drizzle-orm";
-import { db, getOrCreatePreferences } from "@/db";
-import { goals, studySessions, tasks } from "@/db/schema";
-import { generateStudyScheduleIcs } from "@/lib/ics/generator";
+import { getPgDb } from "@/db/pg";
+import { errorResponse, getOrCreateRequestId } from "@/lib/http/response";
+import { requireWorkspaceContext } from "@/server/auth/workspace-context";
+import { logEvent } from "@/server/logger";
+import { generateIcsForWorkspace } from "@/server/services/schedule.service";
 
-export async function GET() {
-  const pref = await getOrCreatePreferences();
-  const allGoals = db.select().from(goals).all();
-  const allTasks = db.select().from(tasks).all();
-  const allSessions = db
-    .select()
-    .from(studySessions)
-    .orderBy(asc(studySessions.startAt))
-    .all();
+export async function GET(request: Request) {
+  const startedAtMs = Date.now();
+  const requestId = getOrCreateRequestId(request);
+  let userId: string | undefined;
+  let workspaceId: string | undefined;
 
-  const taskMap = new Map(allTasks.map((t) => [t.id, t]));
-  const goalMap = new Map(allGoals.map((g) => [g.id, g]));
+  try {
+    const ctx = await requireWorkspaceContext(request);
+    userId = ctx.userId;
+    workspaceId = ctx.workspaceId;
 
-  const icsContent = generateStudyScheduleIcs(
-    allSessions.map((s) => ({
-      id: s.id,
-      taskTitle: taskMap.get(s.taskId)?.title ?? "Phiên tự học",
-      goalTitle: goalMap.get(s.goalId)?.title ?? "Mục tiêu StudyFlow AI",
-      startAt: s.startAt.getTime(),
-      endAt: s.endAt.getTime(),
-      status: s.status,
-      motivationNote: s.aiMotivationNote,
-    })),
-    pref.remindBeforeMinutes
-  );
+    const icsContent = await generateIcsForWorkspace(getPgDb(), ctx);
 
-  return new NextResponse(icsContent, {
-    status: 200,
-    headers: {
-      "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": 'attachment; filename="studyflow-schedule.ics"',
-      "Cache-Control": "no-store",
-    },
-  });
+    logEvent({
+      level: "info",
+      requestId: ctx.requestId,
+      route: "GET /api/schedule/export-ics",
+      userId,
+      workspaceId,
+      latencyMs: Date.now() - startedAtMs,
+      status: 200,
+    });
+
+    return new NextResponse(icsContent, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/calendar; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="studyflow-schedule.ics"',
+        "Cache-Control": "no-store",
+        "x-request-id": ctx.requestId,
+      },
+    });
+  } catch (err) {
+    return errorResponse(err, {
+      requestId,
+      route: "GET /api/schedule/export-ics",
+      userId,
+      workspaceId,
+      startedAtMs,
+    });
+  }
 }

@@ -30,9 +30,20 @@ export type OverloadAdvice = z.infer<typeof overloadAdviceSchema>;
  */
 export async function generateOverloadAdvice(
   overload: OverloadReport,
-  context: { sleepStart: string; sleepEnd: string; reason?: string }
-): Promise<{ advice: OverloadAdvice; usedModelId: string | null }> {
+  context: {
+    sleepStart: string;
+    sleepEnd: string;
+    reason?: string;
+    apiKey?: string;
+    keySource?: "managed" | "byok";
+  }
+): Promise<{
+  advice: OverloadAdvice;
+  usedModelId: string | null;
+  usage: { promptTokens: number; completionTokens: number; totalTokens: number };
+}> {
   const hours = (overload.shortfallMinutes / 60).toFixed(1).replace(/\.0$/, "");
+  const emptyUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
 
   const fallbackAdvice: OverloadAdvice = {
     headline: `Thiếu ${hours} giờ (${overload.shortfallMinutes} phút) trước deadline`,
@@ -59,8 +70,8 @@ export async function generateOverloadAdvice(
     ],
   };
 
-  if (!overload.isOverloaded || !isApiKeyConfigured()) {
-    return { advice: fallbackAdvice, usedModelId: null };
+  if (!overload.isOverloaded || (!context.apiKey && !isApiKeyConfigured())) {
+    return { advice: fallbackAdvice, usedModelId: null, usage: emptyUsage };
   }
 
   try {
@@ -92,12 +103,24 @@ ${affectedText}
 
 Hãy đưa ra phân tích đồng cảm, trung thực và 3 phương án giải cứu cụ thể, khả thi bằng tiếng Việt (tuyệt đối không khuyên thức trắng đêm).`,
         }),
-      { timeoutMs: 15_000 }
+      {
+        timeoutMs: 15_000,
+        apiKey: context.apiKey,
+        keySource: context.keySource,
+      }
     );
 
-    return { advice: result.object, usedModelId };
+    return {
+      advice: result.object,
+      usedModelId,
+      usage: {
+        promptTokens: result.usage?.promptTokens ?? 0,
+        completionTokens: result.usage?.completionTokens ?? 0,
+        totalTokens: result.usage?.totalTokens ?? 0,
+      },
+    };
   } catch (err) {
     console.warn("[StudyFlow AI] Overload advisor fallback to deterministic:", err);
-    return { advice: fallbackAdvice, usedModelId: null };
+    return { advice: fallbackAdvice, usedModelId: null, usage: emptyUsage };
   }
 }

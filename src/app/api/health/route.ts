@@ -1,44 +1,57 @@
-import { NextResponse } from "next/server";
-import { db, dbFilePath, getOrCreatePreferences } from "@/db";
-import { fixedBlocks, goals, studySessions, tasks } from "@/db/schema";
+import { BRAND_CONFIG } from "@/config/brand";
+import { getPgDb } from "@/db/pg";
 import { getAIRoutingStatus } from "@/lib/ai/provider";
+import {
+  errorResponse,
+  getOrCreateRequestId,
+  okResponse,
+} from "@/lib/http/response";
 import { VN_TIMEZONE } from "@/lib/scheduler";
+import { logEvent } from "@/server/logger";
+import { checkPostgresConnectivity } from "@/server/repositories/health.repository";
 
-export async function GET() {
+const ROUTE = "/api/health";
+
+export async function GET(request: Request) {
+  const requestId = getOrCreateRequestId(request);
+  const startedAtMs = Date.now();
   try {
-    const preferences = await getOrCreatePreferences();
-    const counts = {
-      fixedBlocks: db.select().from(fixedBlocks).all().length,
-      goals: db.select().from(goals).all().length,
-      tasks: db.select().from(tasks).all().length,
-      studySessions: db.select().from(studySessions).all().length,
-    };
+    const dbStatus = await checkPostgresConnectivity(getPgDb());
+    const aiStatus = getAIRoutingStatus();
 
-    return NextResponse.json({
-      status: "ok",
-      app: "StudyFlow AI",
-      phase: 1,
-      timezone: VN_TIMEZONE,
-      database: {
-        engine: "SQLite (better-sqlite3 + Drizzle ORM)",
-        path: dbFilePath,
-        counts,
-      },
-      preferences: {
-        displayName: preferences.displayName,
-        sleepWindow: `${preferences.sleepStart} - ${preferences.sleepEnd}`,
-        defaultSessionMinutes: preferences.defaultSessionMinutes,
-        maxDailyStudyMinutes: preferences.maxDailyStudyMinutes,
-      },
-      aiRouting: getAIRoutingStatus(),
+    logEvent({
+      level: "info",
+      requestId,
+      route: `GET ${ROUTE}`,
+      status: 200,
+      latencyMs: Date.now() - startedAtMs,
     });
-  } catch (error) {
-    return NextResponse.json(
+
+    // Public healthcheck: never expose tenant counts, emails, displayNames, or secrets.
+    return okResponse(
       {
-        status: "error",
-        message: error instanceof Error ? error.message : "Database check failed",
+        status: "ok",
+        app: BRAND_CONFIG.appName,
+        version: "v2",
+        timezone: VN_TIMEZONE,
+        database: {
+          engine: "PostgreSQL (Supabase + Drizzle ORM)",
+          reachable: dbStatus.reachable,
+          latencyMs: dbStatus.latencyMs,
+        },
+        aiRouting: {
+          provider: aiStatus.provider,
+          tierMode: aiStatus.tierMode,
+          hasApiKey: aiStatus.hasApiKey,
+        },
       },
-      { status: 500 }
+      { requestId }
     );
+  } catch (error) {
+    return errorResponse(error, {
+      requestId,
+      route: `GET ${ROUTE}`,
+      startedAtMs,
+    });
   }
 }

@@ -25,10 +25,10 @@
                                 │ ACID Transaction
                                 ▼
         ┌───────────────────────────────────────────────┐
-        │   SQLite (11 bảng, WAL) + Drizzle ORM         │◄──► Worker (node-cron)
-        └───────────────────────────────────────────────┘          │
-                                                                   ▼
-                                                         PWA Web Push (VAPID -> sw.js)
+        │ Supabase Postgres (17 bảng, RLS, btree_gist)  │◄──► Cloud Cron (/api/cron/* + vercel.json)
+        │ + DAL src/server/{repositories,services}/*    │          │  (Local: thin worker/index.ts)
+        └───────────────────────────────────────────────┘          ▼
+                                                     Web Push (VAPID) -> Resend Email Digest Fallback
 ```
 
 ## 2. Cấu hình AI & Luật sống còn trên Gemini 3.x (`src/lib/ai/provider.ts`)
@@ -44,44 +44,45 @@ Hệ thống tối ưu Google AI Studio Free Tier (**> 1,040 RPD**) + cooldown *
 - **BẮT BUỘC giữ Two-Phase Tool Calling (`maxSteps: 1`)** trong `src/app/api/chat/route.ts`: `@ai-sdk/google@1.2.22` (AI SDK v4) làm mất `thought_signature` ở bước 2+ của `maxSteps > 1` gây lỗi 400 trên Gemini 3.x. Luôn chạy Pha 1 `generateText(..., maxSteps: 1, maxRetries: 0, abortSignal)` rồi Pha 2 plain-text tóm tắt không truyền `tools`.
 - **KHÔNG dùng `gemini-2.5-flash` / `gemini-2.5-flash-lite`** (đã trả về `404` cho key mới).
 
-## 3. Cấu trúc thư mục hiện tại (Phase 1 → Phase 8D)
+## 3. Cấu trúc thư mục hiện tại (v2 Cloud SaaS — Phiên 1 → Phiên 9)
 ```text
 ├── AGENTS.md                        # Luật lõi luôn nạp (≤ 80 dòng)
-├── .agents/skills/project-memory/   # Skill tự đồng bộ bộ nhớ
-├── docs/
-│   ├── ai-context/                  # Bộ nhớ phân mảnh tiết kiệm quota
-│   └── report/                      # Hồ sơ báo cáo LHU (.pdf, .html, .md, slide)
-├── data/studyflow.db                # SQLite 11 bảng (gitignored)
+├── vercel.json                      # Vercel Cron schedule (/api/cron/{reminders,daily-brief,evening-checkin})
+├── .agents/skills/{project-memory,saas-audit}/
+├── docs/ai-context/                 # Bộ nhớ phân mảnh tiết kiệm quota
+├── drizzle/migrations/              # Postgres migrations (17 bảng + RLS + btree_gist)
 ├── public/{icons/, sw.js}           # PWA icons + Service Worker (Web Push)
-├── worker/index.ts                  # node-cron chạy song song qua concurrently
+├── worker/index.ts                  # Thin local runner gọi lại cron-notifications.service.ts
 └── src/
+    ├── middleware.ts                # Supabase SSR session refresh + x-request-id (bỏ qua /p/, /api/public/, /api/cron/)
+    ├── config/                      # brand.ts, ai-plans.ts, personas.ts (4 Persona Packs)
+    ├── db/pg/                       # Postgres client (max_pipeline: 1), schema/{core,domain}.ts
+    ├── server/
+    │   ├── auth/                    # workspace-context.ts (getUser), bootstrap.ts
+    │   ├── repositories/            # 16 repositories scoped workspaceId (0 raw db.* trong API)
+    │   └── services/                # schedule, portfolio, public-portfolio, ai-guard, media, rate-limit, workspace, push, notification-dispatcher, cron-notifications, demo-seed
     ├── app/
-    │   ├── manifest.ts, page.tsx
+    │   ├── page.tsx, login/, auth/callback/, manifest.ts
+    │   ├── p/[slug]/                # Public CV SSR, not-found, opengraph-image (PII Firewall + PIN + QR)
     │   └── api/
-    │       ├── chat/, timetable/parse/, fixed-blocks/, preferences/, demo/reset/
-    │       ├── schedule/{route, reschedule, export-ics}/, sessions/[id]/, goals/[id]/
-    │       ├── subjects/{route, [id]/route, [id]/cram-sheet, items/*}/, uploads/[...path]/
-    │       ├── graduation/{route, [id]/route, portfolio/route}/
-    │       └── push/{subscribe, test}/
+    │       ├── auth/*, workspaces/*, onboarding/complete/, health/
+    │       ├── cron/{reminders,daily-brief,evening-checkin}/route.ts
+    │       ├── chat/, timetable/parse/, fixed-blocks/*, preferences/, demo/reset/
+    │       ├── schedule/*, sessions/[id]/, goals/*, tasks/*, push/*
+    │       ├── subjects/*, graduation/*, settings/ai-{quota,keys}/, uploads/[...path]/
+    │       ├── public-profile/{route,avatar/route}
+    │       └── public/cv/[slug]/{unlock,assets/[token]}/route
     ├── components/
-    │   ├── StudyFlowWorkspace.tsx   # Split-View: Chat + 4 tab (Lịch | Môn | Hoạt động | Lộ trình)
-    │   ├── chat/                    # ChatPanel, ToolResultCard, TimetableUploadModal
-    │   ├── calendar/                # CalendarWorkspace, Calendar30DayView, SessionDetailModal, MissedSessionsBanner, OverloadBanner
-    │   ├── subjects/                # SubjectsWorkspace (8 kỳ, GPA 4.0, Chốt điểm), CramSheetModal
-    │   ├── activities/              # ActivitiesWorkspace (ĐRL Tracker, chip PVCĐ, sự kiện)
-    │   ├── roadmap/                 # RoadmapWorkspace (Chuẩn đầu ra + PVCĐ), PortfolioModal
-    │   ├── focus/, reschedule/, settings/
-    ├── db/                          # index.ts (auto-migration), schema.ts (11 bảng), graduation.ts, seed.ts
+    │   ├── StudyFlowWorkspace.tsx   # Split-View: Chat + 4 tab điều khiển bởi PersonaProvider
+    │   ├── persona/, workspace/, auth/, chat/, calendar/, subjects/, activities/, focus/, reschedule/, settings/
+    │   ├── roadmap/                 # RoadmapWorkspace, PortfolioModal (QR PDF A4), PublicCvStudioModal
+    │   └── public-cv/               # PublicPinGate, PublicCvView (3 themes + Print QR + Lightbox)
     └── lib/
-        ├── ai/                      # provider, prompts, schemas, tools, subject-vault, cram-sheet, overload-advisor, notifications
-        ├── scheduler/               # timezone, free-slots, planner, reschedule, what-if, *.test.ts
-        ├── subjects/                # grades, gpa, drl, *.test.ts
-        ├── graduation/              # readiness, portfolio, *.test.ts
-        ├── push/                    # web-push, class-prep, event-prep, *.test.ts
-        ├── ics/, storage/
+        ├── ai/, cron/auth.ts, crypto/{byok,pin}.ts, cv/qr.ts, email/{resend,templates}.ts, http/, supabase/, storage/, ics/
+        └── scheduler/, subjects/, graduation/, push/
 ```
 
-## 4. Background Worker & Lưu ý Windows
-- `npm.cmd run dev` chạy song song `next dev` (KHÔNG dùng `--turbopack` vì đường dẫn tiếng Việt trên Windows) và `tsx watch worker/index.ts`.
-- Worker quét mỗi phút (`Asia/Ho_Chi_Minh`) với `referenceKey` chống trùng: (1) Trước phiên học (`/?focus=`), (2) Bản tin sáng 07:30 kèm số phiên lỡ hôm qua, (3) Check-in tối 21:30, (4) **Class Prep** trước giờ lên lớp 30p (`/?subject=`), (5) **Event Prep** trước sự kiện trường 30p nhắc thẻ SV & check-in ĐRL.
+## 4. Cloud Cron, Resend Digest Fallback & Lưu ý Windows
+- **Cloud Cron (`/api/cron/*` + `vercel.json`):** Xác thực `Authorization: Bearer <CRON_SECRET>` bằng `crypto.timingSafeEqual` (fail-closed); chống gửi trùng nguyên tử qua `ON CONFLICT (workspace_id, reference_key) DO NOTHING`; hỗ trợ đa múi giờ IANA theo `workspace.timezone`; tự động fallback sang **Resend Email Digest** khi workspace không có thiết bị Web Push (hoặc Push lỗi) và degrade an toàn sang `in_app` nếu chưa cấu hình Resend.
+- **Local Dev (`npm.cmd run dev`):** Chạy song song `next dev` (KHÔNG dùng `--turbopack` vì đường dẫn tiếng Việt trên Windows) và `tsx watch worker/index.ts` (thin runner gọi chung `cron-notifications.service.ts`).
 - **Không chạy `npm.cmd run build` trực tiếp** khi `next dev` đang chạy (sẽ phá `.next` gây mất hydration); dùng `$env:NEXT_DIST_DIR='.next-verify'` rồi xóa `.next-verify` sau đó.

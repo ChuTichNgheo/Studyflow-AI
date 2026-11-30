@@ -1,23 +1,47 @@
-import { NextResponse } from "next/server";
-import { seedDemoDataset } from "@/db/seed";
+import { getPgDb } from "@/db/pg";
+import {
+  errorResponse,
+  getOrCreateRequestId,
+  okResponse,
+} from "@/lib/http/response";
+import { requireWorkspaceContext } from "@/server/auth/workspace-context";
+import { logEvent } from "@/server/logger";
+import { seedDemoDatasetForWorkspace } from "@/server/services/demo-seed.service";
 
-export async function POST() {
+const ROUTE = "/api/demo/reset";
+
+export async function POST(request: Request) {
+  const requestId = getOrCreateRequestId(request);
+  const startedAtMs = Date.now();
   try {
-    const summary = await seedDemoDataset({ reset: true });
-    return NextResponse.json({
-      ok: true,
-      message: "Đã khôi phục dữ liệu Demo Hội đồng sạch đẹp (0% trùng lịch)!",
-      summary,
+    const ctx = await requireWorkspaceContext(request);
+    const summary = await seedDemoDatasetForWorkspace(getPgDb(), ctx, {
+      reset: true,
     });
-  } catch (error) {
-    return NextResponse.json(
+
+    logEvent({
+      level: "info",
+      requestId,
+      route: `POST ${ROUTE}`,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+      status: 200,
+      latencyMs: Date.now() - startedAtMs,
+    });
+
+    return okResponse(
       {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Không thể reset dữ liệu mẫu.",
+        message:
+          "Đã khôi phục dữ liệu Demo sạch đẹp cho workspace hiện tại (0% trùng lịch)!",
+        summary,
       },
-      { status: 500 }
+      { requestId }
     );
+  } catch (error) {
+    return errorResponse(error, {
+      requestId,
+      route: `POST ${ROUTE}`,
+      startedAtMs,
+    });
   }
 }

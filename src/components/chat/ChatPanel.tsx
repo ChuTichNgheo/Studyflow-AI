@@ -22,17 +22,12 @@ import {
   User,
   X,
 } from "lucide-react";
+import { usePersona } from "@/components/persona/PersonaProvider";
 import type { LightboxPhotoPayload } from "@/components/subjects/SubjectsWorkspace";
+import { ApiClientError, apiFetch } from "@/lib/http/api-client";
 import type { ChatMessageDTO } from "@/types/studyflow";
 import { ToolResultCard } from "./ToolResultCard";
 import { VoiceInputButton } from "./VoiceInputButton";
-
-const QUICK_PROMPTS = [
-  "2 tuần nữa mình thuyết trình đồ án Nhập môn ngành, lập lịch giúp mình",
-  "Lấy ảnh điểm cộng môn Toán rời rạc cho thầy xem",
-  "Tối nay từ 19:00 đến 22:00 mình bận đi họp nhóm",
-  "Tuần này mình có những phiên học nào sắp tới?",
-];
 
 /**
  * Render nhẹ markdown nội tuyến (**in đậm**, *in nghiêng*, `code`) để không bao giờ lộ dấu ** thô.
@@ -95,6 +90,7 @@ export function ChatPanel({
   onCommitWhatIfEvent,
   externalPrompt,
 }: ChatPanelProps) {
+  const persona = usePersona();
   const [input, setInput] = useState("");
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [attachedPreviewUrl, setAttachedPreviewUrl] = useState<string | null>(
@@ -126,6 +122,10 @@ export function ChatPanel({
   const attachImageFile = (file: File) => {
     if (!file.type.startsWith("image/")) {
       setError("Chỉ hỗ trợ đính kèm tệp ảnh (PNG, JPG, WEBP).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Ảnh quá lớn (tối đa 5MB). Vui lòng chọn ảnh nhẹ hơn.");
       return;
     }
     setError(null);
@@ -193,7 +193,12 @@ export function ChatPanel({
     onMessagesChange([...messages, optimisticUser]);
 
     try {
-      let res: Response;
+      let json: {
+        userMessage: ChatMessageDTO;
+        assistantMessage: ChatMessageDTO;
+        scheduleMutated?: boolean;
+        subjectsMutated?: boolean;
+      };
       if (fileToSend) {
         const formData = new FormData();
         formData.append("file", fileToSend);
@@ -201,27 +206,22 @@ export function ChatPanel({
           "message",
           content || "Lưu ảnh minh chứng này vào đúng môn học giúp mình"
         );
-        res = await fetch("/api/chat", {
+        json = await apiFetch("/api/chat", {
           method: "POST",
           body: formData,
         });
       } else {
-        res = await fetch("/api/chat", {
+        json = await apiFetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message: content }),
         });
       }
 
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Không thể gửi yêu cầu tới AI.");
-      }
-
       onMessagesChange([
         ...messages,
-        json.userMessage as ChatMessageDTO,
-        json.assistantMessage as ChatMessageDTO,
+        json.userMessage,
+        json.assistantMessage,
       ]);
 
       if (json.scheduleMutated) {
@@ -231,7 +231,13 @@ export function ChatPanel({
         await onSubjectsMutated();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Đã có lỗi kết nối AI.");
+      if (err instanceof ApiClientError && err.code === "QUOTA_EXCEEDED") {
+        setError(
+          `${err.message} (Mở nút Cài đặt ⚙ ở góc trên → tab "AI & BYOK" để xem hạn mức hoặc gắn khóa Google Gemini cá nhân.)`
+        );
+      } else {
+        setError(err instanceof Error ? err.message : "Đã có lỗi kết nối AI.");
+      }
       onMessagesChange(messages);
       if (!textToSend) setInput(content);
     } finally {
@@ -253,7 +259,7 @@ export function ChatPanel({
 
   const handleClearChat = async () => {
     if (messages.length === 0 || sending) return;
-    await fetch("/api/chat", { method: "DELETE" });
+    await apiFetch("/api/chat", { method: "DELETE" });
     onMessagesChange([]);
   };
 
@@ -265,15 +271,15 @@ export function ChatPanel({
       }}
       onDragLeave={() => setIsDragging(false)}
       onDrop={handleDrop}
-      className={`relative flex h-full flex-col bg-white dark:bg-slate-900 ${
-        isDragging ? "ring-2 ring-inset ring-violet-500" : ""
+      className={`relative flex h-full flex-col bg-[var(--card)] text-[var(--foreground)] ${
+        isDragging ? "ring-2 ring-inset ring-[var(--primary)]" : ""
       }`}
     >
       {isDragging && (
-        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-violet-600/10 backdrop-blur-[1px]">
-          <div className="rounded-2xl border-2 border-dashed border-violet-500 bg-white px-6 py-4 text-center shadow-xl dark:bg-slate-900">
-            <Camera className="mx-auto mb-1.5 h-7 w-7 text-violet-600" />
-            <p className="text-sm font-bold text-violet-700 dark:text-violet-300">
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-zinc-950/15 backdrop-blur-xs">
+          <div className="rounded-2xl border-2 border-dashed border-[var(--primary)] bg-[var(--card)] px-6 py-4 text-center shadow-xl">
+            <Camera className="mx-auto mb-1.5 h-7 w-7 text-[var(--accent-text)]" />
+            <p className="text-sm font-bold text-[var(--foreground)]">
               Thả ảnh vào đây để AI tự lưu vào đúng Môn học!
             </p>
           </div>
@@ -281,17 +287,20 @@ export function ChatPanel({
       )}
 
       {/* Minimal Chat Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+      <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow-xs">
+          <div
+            className="flex h-8 w-8 items-center justify-center rounded-xl text-[var(--primary-foreground)] shadow-xs transition-colors"
+            style={{ backgroundColor: "var(--primary)" }}
+          >
             <Sparkles className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-sm font-bold leading-tight">
-              Ra lệnh cho AI
+            <h2 className="text-sm font-bold leading-tight text-[var(--foreground)]">
+              {persona.chat.assistantRoleTitle}
             </h2>
-            <p className="text-[11px] text-slate-500">
-              Nói, gõ, hoặc dán ảnh — AI tự xếp lịch & phân môn
+            <p className="text-[11px] text-[var(--muted-foreground)]">
+              Nói, gõ, hoặc dán ảnh — AI tự xếp lịch & phân loại
             </p>
           </div>
         </div>
@@ -300,7 +309,7 @@ export function ChatPanel({
             type="button"
             onClick={handleClearChat}
             title="Xóa lịch sử hội thoại"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800"
+            className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-rose-600"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -312,24 +321,24 @@ export function ChatPanel({
         {messages.length === 0 ? (
           <div className="flex h-full flex-col justify-center space-y-5 py-6">
             <div className="space-y-1.5 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]">
                 <Bot className="h-6 w-6" />
               </div>
-              <h3 className="text-base font-bold">
-                Quăng mọi thứ cho AI lo
+              <h3 className="text-base font-bold text-[var(--foreground)]">
+                {persona.chat.welcomeHeadline}
               </h3>
-              <p className="mx-auto max-w-xs text-xs text-slate-500">
-                Nói/gõ mục tiêu để xếp lịch né TKB, dán ảnh bảng/điểm cộng (<kbd className="rounded bg-slate-100 px-1 font-mono text-[10px]">Ctrl+V</kbd>) để tự cất vào đúng môn, hoặc hỏi AI lấy ảnh ra ngay!
+              <p className="mx-auto max-w-xs text-xs text-[var(--muted-foreground)]">
+                {persona.chat.welcomeSubtext}
               </p>
             </div>
 
             <div className="space-y-2">
-              {QUICK_PROMPTS.map((prompt) => (
+              {persona.chat.quickPrompts.map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
                   onClick={() => void sendMessage(prompt)}
-                  className="block w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left text-xs text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-800 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-200 dark:hover:border-blue-800"
+                  className="block w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-left text-xs text-[var(--foreground)]/85 transition hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)]"
                 >
                   “{prompt}”
                 </button>
@@ -347,9 +356,10 @@ export function ChatPanel({
                 <div
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
                     isUser
-                      ? "bg-blue-600 text-white"
-                      : "bg-slate-100 text-blue-600 dark:bg-slate-800 dark:text-blue-400"
+                      ? "text-[var(--primary-foreground)]"
+                      : "border border-[var(--border)] bg-[var(--muted)] text-[var(--accent-text)]"
                   }`}
+                  style={isUser ? { backgroundColor: "var(--primary)" } : undefined}
                 >
                   {isUser ? (
                     <User className="h-3.5 w-3.5" />
@@ -361,9 +371,10 @@ export function ChatPanel({
                 <div
                   className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
                     isUser
-                      ? "rounded-tr-sm bg-blue-600 text-white"
-                      : "rounded-tl-sm border border-slate-200 bg-white text-slate-800 shadow-2xs dark:border-slate-800 dark:bg-slate-950/70 dark:text-slate-100"
+                      ? "rounded-tr-sm text-[var(--primary-foreground)] shadow-xs"
+                      : "rounded-tl-sm border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]"
                   }`}
+                  style={isUser ? { backgroundColor: "var(--primary)" } : undefined}
                 >
                   {msg.attachedImageUrl && (
                     <button
@@ -405,7 +416,7 @@ export function ChatPanel({
 
                   {!isUser && msg.usedModelId && (
                     <div className="mt-1.5 flex items-center justify-end">
-                      <span className="font-mono text-[10px] text-slate-400">
+                      <span className="font-mono text-[10px] text-[var(--muted-foreground)]/80">
                         {msg.usedModelId}
                       </span>
                     </div>
@@ -417,12 +428,13 @@ export function ChatPanel({
         )}
 
         {sending && (
-          <div className="flex gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-blue-600 dark:bg-slate-800">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          <div className="flex items-start gap-2.5">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]">
+              <Sparkles className="h-3.5 w-3.5 animate-pulse" />
             </div>
-            <div className="rounded-2xl rounded-tl-sm border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
-              AI đang xử lý...
+            <div className="ai-thinking-shimmer inline-flex items-center gap-2 rounded-2xl rounded-tl-sm border border-[var(--border)] px-3.5 py-2.5 text-xs font-medium text-[var(--foreground)]/80">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--primary)]" />
+              <span>AI đang phân tích & kiểm tra khung giờ trống...</span>
             </div>
           </div>
         )}
@@ -436,13 +448,13 @@ export function ChatPanel({
         <div ref={bottomRef} />
       </div>
 
-      {/* Zero-Friction Input Composer */}
+      {/* Zero-Friction Input Composer (Camera OCR & Voice 1-tap always visible) */}
       <form
         onSubmit={handleSubmit}
-        className="border-t border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/50"
+        className="border-t border-[var(--border)] bg-[var(--background)]/80 p-3"
       >
         {attachedPreviewUrl && (
-          <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-violet-200 bg-violet-50/80 p-2 dark:border-violet-900 dark:bg-violet-950/40">
+          <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={attachedPreviewUrl}
@@ -450,24 +462,24 @@ export function ChatPanel({
               className="h-11 w-11 rounded-lg object-cover"
             />
             <div className="min-w-0 flex-1 text-xs">
-              <p className="truncate font-semibold text-violet-900 dark:text-violet-200">
+              <p className="truncate font-semibold text-[var(--foreground)]">
                 {attachedFile?.name || "Ảnh đã dán"}
               </p>
-              <p className="text-[11px] text-violet-700/80 dark:text-violet-300">
+              <p className="text-[11px] text-[var(--muted-foreground)]">
                 Gõ tên môn (VD: “Lưu cho môn Toán”) rồi bấm Gửi
               </p>
             </div>
             <button
               type="button"
               onClick={clearAttachment}
-              className="rounded-lg p-1 text-violet-500 hover:bg-violet-200/60"
+              className="rounded-lg p-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         )}
 
-        <div className="flex items-end gap-1.5 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-500/15 dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-end gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-2xs transition focus-within:border-[var(--primary)] focus-within:ring-2 focus-within:ring-[var(--ring)]">
           <input
             ref={fileInputRef}
             type="file"
@@ -480,7 +492,7 @@ export function ChatPanel({
             disabled={sending}
             onClick={() => fileInputRef.current?.click()}
             title="Đính kèm ảnh điểm cộng / bài trên bảng để AI tự lưu vào đúng môn"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-violet-300 hover:bg-violet-50 hover:text-violet-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] transition hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)]"
           >
             <Camera className="h-4 w-4" />
           </button>
@@ -494,10 +506,10 @@ export function ChatPanel({
             disabled={sending}
             placeholder={
               attachedFile
-                ? "VD: Lưu ảnh điểm cộng này cho môn Toán..."
-                : "Nói, gõ lệnh hoặc dán ảnh (Ctrl+V)..."
+                ? `VD: Lưu ảnh này vào ${persona.subjects.entitySingular.toLowerCase()}...`
+                : persona.chat.inputPlaceholder
             }
-            className="max-h-28 min-h-[36px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+            className="max-h-28 min-h-[36px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
           />
           <VoiceInputButton
             disabled={sending}
@@ -506,7 +518,8 @@ export function ChatPanel({
           <button
             type="submit"
             disabled={(!input.trim() && !attachedFile) || sending}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--primary-foreground)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            style={{ backgroundColor: "var(--primary)" }}
             title="Gửi (Enter)"
           >
             {sending ? (

@@ -194,37 +194,45 @@ export function buildHighlightedSubjects(
 export async function generateGroundedStudentPortfolio(params: {
   facts: GroundedPortfolioFacts;
   useAiPolish?: boolean;
-}): Promise<{ markdown: string; usedModelId: string | null }> {
-  const { facts, useAiPolish = true } = params;
+  apiKey?: string;
+  keySource?: "managed" | "byok";
+}): Promise<{
+  markdown: string;
+  usedModelId: string | null;
+  fallbackUsed: boolean;
+  usage: { promptTokens: number; completionTokens: number; totalTokens: number };
+}> {
+  const { facts, useAiPolish = true, apiKey, keySource } = params;
 
-  if (!useAiPolish || !isApiKeyConfigured()) {
+  if (!useAiPolish || (!apiKey && !isApiKeyConfigured())) {
     return {
       markdown: buildGroundedPortfolioMarkdown(facts, null),
       usedModelId: null,
+      fallbackUsed: false,
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
     };
   }
 
-  try {
-    const factBullets = [
-      `Sinh viên: ${facts.studentName}, Trường: ${facts.university}, Ngành: ${facts.majorName}`,
-      `Vị trí ứng tuyển: ${facts.targetRole}`,
-      facts.academic.cumulativeGpa4 !== null
-        ? `GPA tích lũy thật: ${facts.academic.cumulativeGpa4.toFixed(2)}/4.0 (${facts.academic.standing}), đã tích lũy ${facts.academic.earnedCredits}/${facts.academic.targetGraduationCredits} TC`
-        : `Đang học ${facts.academic.inProgressCredits} TC, chưa chốt điểm tổng kết kỳ đầu`,
-      `ĐRL: ${facts.drl.totalScore}/100 (${facts.drl.rank}), Điểm PVCĐ: ${facts.readiness.communityService.currentPoints}/${facts.readiness.communityService.targetPoints}`,
-      `Đồ án thật: ${facts.projects.map((p) => p.title).slice(0, 5).join("; ") || "Chưa ghi nhận"}`,
-      `Môn tiêu biểu thật: ${facts.highlightedSubjects.map((s) => `${s.name}${s.finalScore10 !== null ? ` (${s.finalScore10})` : ""}`).slice(0, 5).join("; ") || "Chưa có"}`,
-    ].join("\n");
+  const factBullets = [
+    `Sinh viên: ${facts.studentName}, Trường: ${facts.university}, Ngành: ${facts.majorName}`,
+    `Vị trí ứng tuyển: ${facts.targetRole}`,
+    facts.academic.cumulativeGpa4 !== null
+      ? `GPA tích lũy thật: ${facts.academic.cumulativeGpa4.toFixed(2)}/4.0 (${facts.academic.standing}), đã tích lũy ${facts.academic.earnedCredits}/${facts.academic.targetGraduationCredits} TC`
+      : `Đang học ${facts.academic.inProgressCredits} TC, chưa chốt điểm tổng kết kỳ đầu`,
+    `ĐRL: ${facts.drl.totalScore}/100 (${facts.drl.rank}), Điểm PVCĐ: ${facts.readiness.communityService.currentPoints}/${facts.readiness.communityService.targetPoints}`,
+    `Đồ án thật: ${facts.projects.map((p) => p.title).slice(0, 5).join("; ") || "Chưa ghi nhận"}`,
+    `Môn tiêu biểu thật: ${facts.highlightedSubjects.map((s) => `${s.name}${s.finalScore10 !== null ? ` (${s.finalScore10})` : ""}`).slice(0, 5).join("; ") || "Chưa có"}`,
+  ].join("\n");
 
-    const { result, usedModelId } = await withModelFallback(
-      ["primary", "fast", "fallback"],
-      async (model, _id, _tier, abortSignal) =>
-        generateText({
-          model,
-          maxRetries: 0,
-          abortSignal,
-          temperature: 0.45,
-          prompt: `Bạn là chuyên gia tuyển dụng CNTT tại Việt Nam. Hãy viết ĐÚNG 1 đoạn văn ngắn (3–4 câu, tối đa 85 từ, tiếng Việt chuyên nghiệp, sắc sảo) làm phần "Tóm tắt năng lực & Mục tiêu nghề nghiệp" trong CV của sinh viên dựa TUYỆT ĐỐI trên dữ liệu thật dưới đây.
+  const { result, usedModelId, fallbackUsed } = await withModelFallback(
+    ["primary", "fast", "fallback"],
+    async (model, _id, _tier, abortSignal) =>
+      generateText({
+        model,
+        maxRetries: 0,
+        abortSignal,
+        temperature: 0.45,
+        prompt: `Bạn là chuyên gia tuyển dụng CNTT tại Việt Nam. Hãy viết ĐÚNG 1 đoạn văn ngắn (3–4 câu, tối đa 85 từ, tiếng Việt chuyên nghiệp, sắc sảo) làm phần "Tóm tắt năng lực & Mục tiêu nghề nghiệp" trong CV của sinh viên dựa TUYỆT ĐỐI trên dữ liệu thật dưới đây.
 
 QUY TẮC BẮT BUỘC:
 - KHÔNG BAO GIỜ bịa thêm công nghệ, chứng chỉ, điểm GPA hay kinh nghiệm không có trong dữ liệu.
@@ -232,19 +240,19 @@ QUY TẮC BẮT BUỘC:
 
 DỮ LIỆU THẬT:
 ${factBullets}`,
-        }),
-      { timeoutMs: 12_000 }
-    );
+      }),
+    { timeoutMs: 12_000, apiKey, keySource }
+  );
 
-    const polished = result.text.trim().replace(/^["'“”]+|["'“”]+$/g, "");
-    return {
-      markdown: buildGroundedPortfolioMarkdown(facts, polished),
-      usedModelId,
-    };
-  } catch {
-    return {
-      markdown: buildGroundedPortfolioMarkdown(facts, null),
-      usedModelId: null,
-    };
-  }
+  const polished = result.text.trim().replace(/^["'“”]+|["'“”]+$/g, "");
+  return {
+    markdown: buildGroundedPortfolioMarkdown(facts, polished),
+    usedModelId,
+    fallbackUsed,
+    usage: {
+      promptTokens: result.usage?.promptTokens ?? 0,
+      completionTokens: result.usage?.completionTokens ?? 0,
+      totalTokens: result.usage?.totalTokens ?? 0,
+    },
+  };
 }

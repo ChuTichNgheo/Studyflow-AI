@@ -1,115 +1,75 @@
-import crypto from "node:crypto";
-import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { fixedBlocks, subjects } from "@/db/schema";
+import { getPgDb } from "@/db/pg";
 import { hhmmRegex } from "@/lib/ai/schemas";
-import { findOrCreateSubjectByName } from "@/lib/ai/subject-vault";
-import { executeRescheduleAndPersist } from "@/lib/ai/tools";
+import { parseJsonBody } from "@/lib/http/request";
+import {
+  errorResponse,
+  getOrCreateRequestId,
+  okResponse,
+} from "@/lib/http/response";
+import { requireWorkspaceContext } from "@/server/auth/workspace-context";
+import { logEvent } from "@/server/logger";
+import { saveBulkTimetableForWorkspace } from "@/server/services/schedule.service";
 
-const bulkFixedBlocksSchema = z.object({
-  replaceExistingOcr: z.boolean().default(true),
-  autoRescheduleConflicts: z.boolean().default(true),
-  autoSyncSubjects: z.boolean().default(true),
-  blocks: z
-    .array(
-      z.object({
-        title: z.string().trim().min(1).max(120),
-        category: z.enum(["class", "work", "personal"]).default("class"),
-        dayOfWeek: z.number().int().min(0).max(6),
-        startTime: z.string().regex(hhmmRegex),
-        endTime: z.string().regex(hhmmRegex),
-        room: z.string().trim().max(50).nullable().optional(),
-        lecturer: z.string().trim().max(80).nullable().optional(),
-        code: z.string().trim().max(30).nullable().optional(),
-      })
-    )
-    .min(1, "Cần chọn ít nhất 1 khung giờ để lưu"),
-});
+const bulkFixedBlocksSchema = z
+  .object({
+    replaceExistingOcr: z.boolean().default(true),
+    autoRescheduleConflicts: z.boolean().default(true),
+    autoSyncSubjects: z.boolean().default(true),
+    blocks: z
+      .array(
+        z
+          .object({
+            title: z.string().trim().min(1).max(120),
+            category: z.enum(["class", "work", "personal"]).default("class"),
+            dayOfWeek: z.number().int().min(0).max(6),
+            startTime: z.string().regex(hhmmRegex, "Định dạng HH:mm"),
+            endTime: z.string().regex(hhmmRegex, "Định dạng HH:mm"),
+            room: z.string().trim().max(50).nullable().optional(),
+            lecturer: z.string().trim().max(80).nullable().optional(),
+            code: z.string().trim().max(30).nullable().optional(),
+          })
+          .strict()
+          .refine((b) => b.endTime > b.startTime, {
+            message: "Giờ kết thúc phải lớn hơn giờ bắt đầu.",
+          })
+      )
+      .min(1, "Cần chọn ít nhất 1 khung giờ để lưu")
+      .max(100),
+  })
+  .strict();
 
 export async function POST(request: Request) {
+  const startedAtMs = Date.now();
+  const requestId = getOrCreateRequestId(request);
+  let userId: string | undefined;
+  let workspaceId: string | undefined;
+
   try {
-    const body = await request.json();
-    const parsed = bulkFixedBlocksSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Danh sách TKB không hợp lệ", details: parsed.error.flatten() },
-        { status: 400 }
-      );
-    }
+    const ctx = await requireWorkspaceContext(request);
+    userId = ctx.userId;
+    workspaceId = ctx.workspaceId;
 
-    const nowMs = Date.now();
-    const createdRows = parsed.data.blocks.map((b) => ({
-      id: crypto.randomUUID(),
-      title: b.title,
-      category: b.category,
-      isRecurring: true,
-      dayOfWeek: b.dayOfWeek,
-      specificDate: null,
-      startTime: b.startTime,
-      endTime: b.endTime,
-      source: "ocr_timetable" as const,
-      createdAt: new Date(nowMs),
-    }));
+    const parsed = bulkFixedBlocksSchema.parse(await parseJsonBody(request));
+    const result = await saveBulkTimetableForWorkspace(getPgDb(), ctx, parsed);
 
-    db.transaction((tx) => {
-      if (parsed.data.replaceExistingOcr) {
-        tx.delete(fixedBlocks)
-          .where(eq(fixedBlocks.source, "ocr_timetable"))
-          .run();
-      }
-      tx.insert(fixedBlocks).values(createdRows).run();
+    logEvent({
+      level: "info",
+      requestId: ctx.requestId,
+      route: "POST /api/fixed-blocks/bulk",
+      userId,
+      workspaceId,
+      latencyMs: Date.now() - startedAtMs,
+      status: 201,
     });
-
-    // Tự động đồng bộ thẳng môn học + phòng học + giảng viên + mã môn vào bảng `subjects`
-    let syncedSubjects = { createdCount: 0, updatedCount: 0 };
-    if (parsed.data.autoSyncSubjects) {
-      for (const b of parsed.data.blocks) {
-        if (b.category !== "class") continue;
-        const { subject, createdNew } = findOrCreateSubjectByName(b.title);
-        if (createdNew) syncedSubjects.createdCount++;
-
-        const patch: Partial<typeof subjects.$inferInsert> = {};
-        if (b.room && b.room !== subject.room) patch.room = b.room;
-        if (b.lecturer && b.lecturer !== subject.lecturer) {
-          patch.lecturer = b.lecturer;
-        }
-        if (b.code && b.code !== subject.code) patch.code = b.code;
-
-        if (Object.keys(patch).length > 0) {
-          db.update(subjects)
-            .set(patch)
-            .where(eq(subjects.id, subject.id))
-            .run();
-          if (!createdNew) syncedSubjects.updatedCount++;
-        }
-      }
-    }
-
-    let rescheduleReport = null;
-    if (parsed.data.autoRescheduleConflicts) {
-      rescheduleReport = await executeRescheduleAndPersist("affected_only", nowMs);
-    }
-
-    return NextResponse.json(
-      {
-        insertedCount: createdRows.length,
-        items: createdRows,
-        syncedSubjects,
-        rescheduleReport,
-      },
-      { status: 201 }
-    );
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Không thể lưu danh sách Thời khóa biểu.",
-      },
-      { status: 500 }
-    );
+    return okResponse(result, { status: 201, requestId: ctx.requestId });
+  } catch (err) {
+    return errorResponse(err, {
+      requestId,
+      route: "POST /api/fixed-blocks/bulk",
+      userId,
+      workspaceId,
+      startedAtMs,
+    });
   }
 }

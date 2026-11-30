@@ -1,16 +1,26 @@
-import crypto from "node:crypto";
-import { NextResponse } from "next/server";
-import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { fixedBlocks } from "@/db/schema";
+import { getPgDb } from "@/db/pg";
+import { notFoundError, validationError } from "@/lib/http/errors";
+import { assertUuidParam, parseJsonBody } from "@/lib/http/request";
+import {
+  errorResponse,
+  getOrCreateRequestId,
+  okResponse,
+} from "@/lib/http/response";
+import { requireWorkspaceContext } from "@/server/auth/workspace-context";
+import { logEvent } from "@/server/logger";
+import {
+  createFixedBlockInWorkspace,
+  deleteFixedBlockInWorkspace,
+  listFixedBlocksByWorkspace,
+} from "@/server/repositories/fixed-blocks.repository";
 
 const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
 
 const createFixedBlockSchema = z
   .object({
-    title: z.string().min(1).max(120),
+    title: z.string().trim().min(1).max(120),
     category: z.enum(["class", "work", "personal", "busy_once"]).default("class"),
     isRecurring: z.boolean().default(true),
     dayOfWeek: z.number().int().min(0).max(6).nullable().optional(),
@@ -19,6 +29,7 @@ const createFixedBlockSchema = z
     endTime: z.string().regex(hhmmRegex, "Định dạng HH:mm"),
     source: z.enum(["manual", "ocr_timetable", "chat"]).default("manual"),
   })
+  .strict()
   .refine(
     (data) =>
       data.isRecurring
@@ -28,59 +39,127 @@ const createFixedBlockSchema = z
       message:
         "Lịch lặp hàng tuần cần dayOfWeek (0-6); lịch bận đột xuất cần specificDate (YYYY-MM-DD).",
     }
-  );
+  )
+  .refine((data) => data.endTime > data.startTime, {
+    message: "Giờ kết thúc phải lớn hơn giờ bắt đầu.",
+  });
 
-export async function GET() {
-  const rows = db
-    .select()
-    .from(fixedBlocks)
-    .orderBy(asc(fixedBlocks.dayOfWeek), asc(fixedBlocks.startTime))
-    .all();
+export async function GET(request: Request) {
+  const startedAtMs = Date.now();
+  const requestId = getOrCreateRequestId(request);
+  let userId: string | undefined;
+  let workspaceId: string | undefined;
 
-  return NextResponse.json({ items: rows });
+  try {
+    const ctx = await requireWorkspaceContext(request);
+    userId = ctx.userId;
+    workspaceId = ctx.workspaceId;
+
+    const items = await listFixedBlocksByWorkspace(getPgDb(), ctx.workspaceId);
+    logEvent({
+      level: "info",
+      requestId: ctx.requestId,
+      route: "GET /api/fixed-blocks",
+      userId,
+      workspaceId,
+      latencyMs: Date.now() - startedAtMs,
+      status: 200,
+    });
+    return okResponse({ items }, { requestId: ctx.requestId });
+  } catch (err) {
+    return errorResponse(err, {
+      requestId,
+      route: "GET /api/fixed-blocks",
+      userId,
+      workspaceId,
+      startedAtMs,
+    });
+  }
 }
 
 export async function POST(request: Request) {
+  const startedAtMs = Date.now();
+  const requestId = getOrCreateRequestId(request);
+  let userId: string | undefined;
+  let workspaceId: string | undefined;
+
   try {
-    const body = await request.json();
-    const parsed = createFixedBlockSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Lịch bận không hợp lệ", details: parsed.error.flatten() },
-        { status: 400 }
-      );
-    }
+    const ctx = await requireWorkspaceContext(request);
+    userId = ctx.userId;
+    workspaceId = ctx.workspaceId;
 
-    const row = {
-      id: crypto.randomUUID(),
-      title: parsed.data.title,
-      category: parsed.data.category,
-      isRecurring: parsed.data.isRecurring,
-      dayOfWeek: parsed.data.isRecurring ? parsed.data.dayOfWeek ?? 1 : null,
-      specificDate: parsed.data.isRecurring ? null : parsed.data.specificDate ?? null,
-      startTime: parsed.data.startTime,
-      endTime: parsed.data.endTime,
-      source: parsed.data.source,
-      createdAt: new Date(),
-    };
-
-    db.insert(fixedBlocks).values(row).run();
-    return NextResponse.json({ item: row }, { status: 201 });
-  } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to create fixed block" },
-      { status: 500 }
+    const parsed = createFixedBlockSchema.parse(await parseJsonBody(request));
+    const item = await createFixedBlockInWorkspace(
+      getPgDb(),
+      ctx.workspaceId,
+      ctx.userId,
+      parsed
     );
+
+    logEvent({
+      level: "info",
+      requestId: ctx.requestId,
+      route: "POST /api/fixed-blocks",
+      userId,
+      workspaceId,
+      latencyMs: Date.now() - startedAtMs,
+      status: 201,
+    });
+    return okResponse({ item }, { status: 201, requestId: ctx.requestId });
+  } catch (err) {
+    return errorResponse(err, {
+      requestId,
+      route: "POST /api/fixed-blocks",
+      userId,
+      workspaceId,
+      startedAtMs,
+    });
   }
 }
 
 export async function DELETE(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get("id");
-  if (!id) {
-    return NextResponse.json({ error: "Thiếu tham số id" }, { status: 400 });
-  }
+  const startedAtMs = Date.now();
+  const requestId = getOrCreateRequestId(request);
+  let userId: string | undefined;
+  let workspaceId: string | undefined;
 
-  db.delete(fixedBlocks).where(eq(fixedBlocks.id, id)).run();
-  return NextResponse.json({ deletedId: id });
+  try {
+    const ctx = await requireWorkspaceContext(request);
+    userId = ctx.userId;
+    workspaceId = ctx.workspaceId;
+
+    const rawId = new URL(request.url).searchParams.get("id");
+    if (!rawId) {
+      throw validationError("Thiếu tham số id.");
+    }
+    const id = assertUuidParam(rawId, "Không tìm thấy khung giờ cố định.");
+
+    const deleted = await deleteFixedBlockInWorkspace(
+      getPgDb(),
+      ctx.workspaceId,
+      id
+    );
+    if (!deleted) {
+      throw notFoundError("Không tìm thấy khung giờ cố định.");
+    }
+
+    logEvent({
+      level: "info",
+      requestId: ctx.requestId,
+      route: "DELETE /api/fixed-blocks",
+      userId,
+      workspaceId,
+      latencyMs: Date.now() - startedAtMs,
+      status: 200,
+    });
+    return okResponse({ deletedId: deleted.id }, { requestId: ctx.requestId });
+  } catch (err) {
+    return errorResponse(err, {
+      requestId,
+      route: "DELETE /api/fixed-blocks",
+      userId,
+      workspaceId,
+      startedAtMs,
+    });
+  }
 }

@@ -1,17 +1,17 @@
-import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
 import * as webpush from "web-push";
-import { db } from "@/db";
-import { notificationLogs, pushSubscriptions } from "@/db/schema";
+import type { PgExecutor } from "@/db/pg";
+import { BRAND_CONFIG } from "@/config/brand";
+import {
+  reserveOrInsertNotificationLogInWorkspace,
+  updateNotificationLogStatusInWorkspace,
+  type NotificationLogType,
+} from "@/server/repositories/notification-logs.repository";
+import {
+  deletePushSubscriptionByIdInWorkspace,
+  listActivePushSubscriptionsByWorkspace,
+} from "@/server/repositories/push-subscriptions.repository";
 
-export type NotificationLogType =
-  | "session_reminder"
-  | "morning_brief"
-  | "evening_checkin"
-  | "overload_alert"
-  | "class_prep"
-  | "event_prep"
-  | "demo_test";
+export type { NotificationLogType };
 
 let vapidConfigured = false;
 
@@ -31,7 +31,7 @@ function ensureVapidConfigured(): boolean {
   const pub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
   const priv = process.env.VAPID_PRIVATE_KEY?.trim();
   const subject =
-    process.env.VAPID_SUBJECT?.trim() || "mailto:studyflow@lhu.edu.vn";
+    process.env.VAPID_SUBJECT?.trim() || `mailto:${BRAND_CONFIG.supportEmail}`;
 
   if (!pub || !priv) return false;
   webpush.setVapidDetails(subject, pub, priv);
@@ -57,35 +57,27 @@ export interface SendPushResult {
   logId?: string;
 }
 
+export interface DeliverWebPushResult {
+  sentDevices: number;
+  failedDevices: number;
+  totalSubscribers: number;
+  vapidReady: boolean;
+}
+
 /**
- * Gửi Web Push đến toàn bộ thiết bị đã đăng ký kèm cơ chế chống gửi trùng (Idempotent via referenceKey).
- * Tự động dọn dẹp các subscription hết hạn (HTTP 404/410) và ghi nhật ký vào `notification_logs`.
+ * Thực thi gửi Web Push tới các thiết bị active trong `workspaceId`,
+ * tự động dọn subscription 404/410 (không ghi notification_logs).
  */
-export async function sendPushToAllSubscribers(
-  input: SendPushInput
-): Promise<SendPushResult> {
-  // 1. Idempotency Guard: tuyệt đối không bắn trùng cùng một referenceKey
-  if (input.referenceKey) {
-    const existingLog = db
-      .select()
-      .from(notificationLogs)
-      .where(eq(notificationLogs.referenceKey, input.referenceKey))
-      .get();
-
-    if (existingLog) {
-      return {
-        alreadySent: true,
-        sentDevices: 0,
-        failedDevices: 0,
-        totalSubscribers: 0,
-        vapidReady: isVapidConfigured(),
-        logId: existingLog.id,
-      };
-    }
-  }
-
+export async function deliverWebPushToWorkspaceDevices(
+  db: PgExecutor,
+  workspaceId: string,
+  input: Pick<SendPushInput, "type" | "title" | "body" | "url" | "tag">
+): Promise<DeliverWebPushResult> {
   const vapidReady = ensureVapidConfigured();
-  const subscribers = db.select().from(pushSubscriptions).all();
+  const subscribers = await listActivePushSubscriptionsByWorkspace(
+    db,
+    workspaceId
+  );
 
   let sentDevices = 0;
   let failedDevices = 0;
@@ -118,40 +110,84 @@ export async function sendPushToAllSubscribers(
             typeof err === "object" && err !== null && "statusCode" in err
               ? Number((err as { statusCode?: number }).statusCode)
               : 0;
-          // Dọn subscription đã bị trình duyệt thu hồi
           if (statusCode === 404 || statusCode === 410) {
-            db.delete(pushSubscriptions)
-              .where(eq(pushSubscriptions.id, sub.id))
-              .run();
+            await deletePushSubscriptionByIdInWorkspace(db, workspaceId, sub.id);
           }
         }
       })
     );
   }
 
-  const logId = crypto.randomUUID();
-  const status: "sent" | "failed" =
-    subscribers.length === 0 || sentDevices > 0 ? "sent" : "failed";
-
-  db.insert(notificationLogs)
-    .values({
-      id: logId,
-      type: input.type,
-      referenceKey: input.referenceKey ?? null,
-      title: input.title,
-      body: input.body,
-      sentAt: new Date(),
-      status,
-    })
-    .onConflictDoNothing()
-    .run();
-
   return {
-    alreadySent: false,
     sentDevices,
     failedDevices,
     totalSubscribers: subscribers.length,
     vapidReady,
-    logId,
+  };
+}
+
+/**
+ * Gửi Web Push đến toàn bộ thiết bị đã đăng ký trong đúng `workspaceId`,
+ * kèm cơ chế Idempotency nguyên tử qua Postgres `ON CONFLICT (workspace_id, reference_key) DO NOTHING`.
+ * Tự động dọn các subscription hết hạn (HTTP 404/410).
+ */
+export async function sendPushToWorkspaceSubscribers(
+  db: PgExecutor,
+  workspaceId: string,
+  userId: string,
+  input: SendPushInput
+): Promise<SendPushResult> {
+  const reservation = await reserveOrInsertNotificationLogInWorkspace(
+    db,
+    workspaceId,
+    userId,
+    {
+      type: input.type,
+      channel: "web_push",
+      referenceKey: input.referenceKey ?? null,
+      title: input.title,
+      body: input.body,
+      status: "sent",
+    }
+  );
+
+  if (!reservation.inserted) {
+    return {
+      alreadySent: true,
+      sentDevices: 0,
+      failedDevices: 0,
+      totalSubscribers: 0,
+      vapidReady: isVapidConfigured(),
+      logId: reservation.log?.id,
+    };
+  }
+
+  const delivery = await deliverWebPushToWorkspaceDevices(
+    db,
+    workspaceId,
+    input
+  );
+
+  const finalStatus: "sent" | "failed" =
+    delivery.totalSubscribers === 0 || delivery.sentDevices > 0
+      ? "sent"
+      : "failed";
+
+  if (reservation.log && finalStatus !== "sent") {
+    await updateNotificationLogStatusInWorkspace(
+      db,
+      workspaceId,
+      reservation.log.id,
+      finalStatus
+    );
+  }
+
+  return {
+    alreadySent: false,
+    sentDevices: delivery.sentDevices,
+    failedDevices: delivery.failedDevices,
+    totalSubscribers: delivery.totalSubscribers,
+    vapidReady: delivery.vapidReady,
+    logId: reservation.log?.id,
   };
 }

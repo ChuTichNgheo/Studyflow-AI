@@ -1,95 +1,110 @@
-import { NextResponse } from "next/server";
 import { generateObject } from "ai";
-import { isApiKeyConfigured, withModelFallback } from "@/lib/ai/provider";
+import { getPgDb } from "@/db/pg";
 import { TIMETABLE_OCR_PROMPT } from "@/lib/ai/prompts";
+import { withModelFallback } from "@/lib/ai/provider";
 import { timetableOcrOutputSchema } from "@/lib/ai/schemas";
+import { validationError } from "@/lib/http/errors";
+import {
+  errorResponse,
+  getOrCreateRequestId,
+  okResponse,
+} from "@/lib/http/response";
+import { processAndOptimizeMedia } from "@/lib/storage/media-processor";
+import { assertRawUploadSize } from "@/lib/storage/media-validator";
+import { requireWorkspaceContext } from "@/server/auth/workspace-context";
+import { logEvent } from "@/server/logger";
+import { runGuardedAiExecution } from "@/server/services/ai-guard.service";
 
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8MB
+const ROUTE = "/api/timetable/parse";
 
 export async function POST(request: Request) {
+  const requestId = getOrCreateRequestId(request);
+  const startedAtMs = Date.now();
   try {
-    if (!isApiKeyConfigured()) {
-      return NextResponse.json(
-        {
-          error:
-            "Chưa điền GOOGLE_GENERATIVE_AI_API_KEY thật trong .env.local. Hãy dán key AIza... từ Google AI Studio vào .env.local rồi khởi động lại server.",
-        },
-        { status: 500 }
-      );
-    }
+    const ctx = await requireWorkspaceContext(request);
 
     const formData = await request.formData();
     const file = formData.get("file");
 
     if (!(file instanceof File)) {
-      return NextResponse.json(
-        { error: "Vui lòng chọn một file ảnh Thời khóa biểu." },
-        { status: 400 }
-      );
+      throw validationError("Vui lòng chọn một file ảnh Thời khóa biểu.");
     }
-
-    if (!file.type.startsWith("image/")) {
-      return NextResponse.json(
-        { error: "Chỉ hỗ trợ tệp hình ảnh (PNG, JPG, WEBP)." },
-        { status: 400 }
-      );
-    }
-
-    if (file.size > MAX_IMAGE_BYTES) {
-      return NextResponse.json(
-        { error: "Ảnh quá lớn (tối đa 8MB)." },
-        { status: 400 }
-      );
-    }
+    assertRawUploadSize(file.size);
 
     const arrayBuffer = await file.arrayBuffer();
-    const imageBytes = new Uint8Array(arrayBuffer);
+    const rawBytes = new Uint8Array(arrayBuffer);
+    const processed = await processAndOptimizeMedia(rawBytes, {
+      allowedKinds: ["image"],
+    });
 
-    const { result, usedModelId } = await withModelFallback(
-      ["vision", "fallback", "primary", "fast"],
-      async (model, _modelId, _tier, abortSignal) =>
-        generateObject({
-          model,
-          schema: timetableOcrOutputSchema,
-          system: TIMETABLE_OCR_PROMPT,
-          messages: [
-            {
-              role: "user",
-              content: [
+    const guarded = await runGuardedAiExecution(getPgDb(), ctx, {
+      actionType: "ocr_timetable",
+      quotaBucket: "ocr_monthly",
+      execute: (runtime) =>
+        withModelFallback(
+          ["vision", "fallback", "primary", "fast"],
+          async (model, _modelId, _tier, abortSignal) =>
+            generateObject({
+              model,
+              schema: timetableOcrOutputSchema,
+              system: TIMETABLE_OCR_PROMPT,
+              messages: [
                 {
-                  type: "text",
-                  text: "Hãy đọc ảnh Thời khóa biểu sau và trích xuất toàn bộ các môn học/khung giờ cố định hàng tuần sang JSON chuẩn.",
-                },
-                {
-                  type: "image",
-                  image: imageBytes,
-                  mimeType: file.type,
+                  role: "user",
+                  content: [
+                    {
+                      type: "text",
+                      text: "Hãy đọc ảnh Thời khóa biểu sau và trích xuất toàn bộ các môn học/khung giờ cố định hàng tuần sang JSON chuẩn.",
+                    },
+                    {
+                      type: "image",
+                      image: processed.bytes,
+                      mimeType: processed.mimeType,
+                    },
+                  ],
                 },
               ],
-            },
-          ],
-          temperature: 0.1,
-          maxRetries: 0,
-          abortSignal,
-        }),
-      { timeoutMs: 25_000 }
-    );
-
-    return NextResponse.json({
-      summary: result.object.summary,
-      blocks: result.object.blocks,
-      usedModelId,
+              temperature: 0.1,
+              maxRetries: 0,
+              abortSignal,
+            }),
+          {
+            timeoutMs: 25_000,
+            apiKey: runtime.apiKey,
+            keySource: runtime.keySource,
+          }
+        ),
     });
-  } catch (error) {
-    console.error("[StudyFlow AI] /api/timetable/parse error:", error);
-    return NextResponse.json(
+
+    logEvent({
+      level: "info",
+      requestId,
+      route: `POST ${ROUTE}`,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+      status: 200,
+      modelId: guarded.usedModelId,
+      fallbackUsed: guarded.fallbackUsed,
+      latencyMs: Date.now() - startedAtMs,
+    });
+
+    return okResponse(
       {
-        error:
-          error instanceof Error
-            ? `Không thể đọc ảnh TKB: ${error.message}`
-            : "Đã có lỗi khi phân tích ảnh Thời khóa biểu.",
+        summary: guarded.result.object.summary,
+        blocks: guarded.result.object.blocks,
+        usedModelId: guarded.usedModelId,
+        keySource: guarded.keySource,
       },
-      { status: 500 }
+      {
+        requestId,
+        meta: { quota: guarded.quota },
+      }
     );
+  } catch (error) {
+    return errorResponse(error, {
+      requestId,
+      route: `POST ${ROUTE}`,
+      startedAtMs,
+    });
   }
 }

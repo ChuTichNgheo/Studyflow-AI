@@ -15,6 +15,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { apiFetch } from "@/lib/http/api-client";
 import { toVNDateParts } from "@/lib/scheduler/timezone";
 
 export interface BeforeInstallPromptEvent extends Event {
@@ -25,6 +26,7 @@ export interface BeforeInstallPromptEvent extends Event {
 interface NotificationLogDTO {
   id: string;
   type: string;
+  channel?: "web_push" | "email" | "in_app";
   title: string;
   body: string;
   sentAt: number;
@@ -88,9 +90,12 @@ export function DemoToolkitModal({
 
   const loadPushStatus = useCallback(async () => {
     try {
-      const res = await fetch("/api/push/subscribe", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = await res.json();
+      const data = await apiFetch<{
+        vapidReady: boolean;
+        vapidPublicKey: string;
+        subscribedCount: number;
+        recentLogs: NotificationLogDTO[];
+      }>("/api/push/subscribe", { cache: "no-store" });
       setVapidReady(Boolean(data.vapidReady));
       setVapidPublicKey(data.vapidPublicKey || "");
       setSubscribedCount(data.subscribedCount || 0);
@@ -145,15 +150,11 @@ export function DemoToolkitModal({
         });
       }
 
-      const res = await fetch("/api/push/subscribe", {
+      await apiFetch("/api/push/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(sub.toJSON()),
       });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || "Không thể đăng ký thiết bị nhận Push.");
-      }
 
       setBrowserSubscribed(true);
       await loadPushStatus();
@@ -173,7 +174,7 @@ export function DemoToolkitModal({
         const sub = await reg?.pushManager.getSubscription();
         const endpoint = sub?.endpoint;
         await sub?.unsubscribe();
-        await fetch("/api/push/subscribe", {
+        await apiFetch("/api/push/subscribe", {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ endpoint }),
@@ -191,13 +192,16 @@ export function DemoToolkitModal({
     setBusyTest(true);
     setError(null);
     try {
-      const res = await fetch("/api/push/test", {
+      const json = await apiFetch<{
+        title: string;
+        body: string;
+        sentDevices: number;
+        usedModelId: string | null;
+      }>("/api/push/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scenario }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Không thể gửi thông báo.");
 
       setLastPreview({
         title: json.title,
@@ -236,9 +240,9 @@ export function DemoToolkitModal({
     setBusyReset(true);
     setError(null);
     try {
-      const res = await fetch("/api/demo/reset", { method: "POST" });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Không thể reset dữ liệu.");
+      const json = await apiFetch<{ message: string }>("/api/demo/reset", {
+        method: "POST",
+      });
       await onDemoResetDone();
       onNotifyToast(json.message);
       onClose();
@@ -490,6 +494,15 @@ export function DemoToolkitModal({
                         <p className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
                           <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
                           <span className="truncate">{log.title}</span>
+                          {log.channel && (
+                            <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              {log.channel === "email"
+                                ? "Email Digest"
+                                : log.channel === "in_app"
+                                ? "In-App"
+                                : "Web Push"}
+                            </span>
+                          )}
                         </p>
                         <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">
                           {log.body}

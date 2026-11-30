@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { apiFetch } from "@/lib/http/api-client";
 import {
   fromVNDateTime,
   toVNDateParts,
@@ -51,12 +52,12 @@ export function SessionDetailModal({
     setError(null);
     try {
       const nextStatus = isCompleted ? "scheduled" : "completed";
-      const res = await fetch(`/api/sessions/${session.id}`, {
+      await apiFetch(`/api/sessions/${session.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: nextStatus }),
+        fallbackErrorMessage: "Không thể cập nhật trạng thái.",
       });
-      if (!res.ok) throw new Error("Không thể cập nhật trạng thái.");
       await onUpdated(
         nextStatus === "completed"
           ? `Đã hoàn thành phiên "${session.taskTitle}"!`
@@ -80,13 +81,12 @@ export function SessionDetailModal({
         throw new Error("Giờ kết thúc phải lớn hơn giờ bắt đầu.");
       }
 
-      const res = await fetch(`/api/sessions/${session.id}`, {
+      await apiFetch(`/api/sessions/${session.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ startAt: nextStart, endAt: nextEnd }),
+        fallbackErrorMessage: "Không thể đổi giờ phiên học.",
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Không thể đổi giờ phiên học.");
       await onUpdated("Đã cập nhật khung giờ phiên học.");
       onClose();
     } catch (err) {
@@ -99,10 +99,10 @@ export function SessionDetailModal({
   const handleDelete = async () => {
     setBusy(true);
     try {
-      const res = await fetch(`/api/sessions/${session.id}`, {
+      await apiFetch(`/api/sessions/${session.id}`, {
         method: "DELETE",
+        fallbackErrorMessage: "Không thể xóa phiên học.",
       });
-      if (!res.ok) throw new Error("Không thể xóa phiên học.");
       await onUpdated("Đã xóa phiên học khỏi lịch.");
       onClose();
     } catch (err) {
