@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { User as SupabaseAuthUser } from "@supabase/supabase-js";
 import type { PgDatabase } from "@/db/pg";
 import {
@@ -80,6 +80,26 @@ export async function ensureUserAndDefaultWorkspace(
   const shouldElevateToAdmin = isBootstrapAdminEmail(normalizedEmail);
 
   return db.transaction(async (tx) => {
+    // Handle the case where a user was deleted & recreated in Supabase Auth with the
+    // same email (new UUID). Supabase Auth guarantees unique emails in auth.users, so
+    // any stale public.users row holding this email under a different UUID is archived
+    // non-destructively to free users_email_uq while keeping tenant isolation strict.
+    const conflictingRows = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, normalizedEmail), ne(users.id, authUser.id)));
+
+    for (const stale of conflictingRows) {
+      await tx
+        .update(users)
+        .set({
+          email: `archived+${stale.id}+${normalizedEmail}`,
+          status: "deleted",
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, stale.id));
+    }
+
     const [upsertedUser] = await tx
       .insert(users)
       .values({

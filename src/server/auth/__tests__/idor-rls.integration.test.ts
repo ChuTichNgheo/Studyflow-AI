@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "@/db/pg/schema";
@@ -393,6 +393,52 @@ describe.skipIf(!PG_URL)(
           status: "scheduled",
         })
       ).resolves.toBeDefined();
+    }, 20000);
+
+    it("handles recreated Supabase Auth user with same email (new UUID) without 23505 conflict or cross-tenant leak", async () => {
+      const oldUserId = crypto.randomUUID();
+      const newUserId = crypto.randomUUID();
+      const sharedEmail = `recreated-${crypto.randomUUID().slice(0, 8)}@example.com`;
+
+      try {
+        const firstBoot = await ensureUserAndDefaultWorkspace(db, {
+          id: oldUserId,
+          email: sharedEmail,
+          fullName: "Old Auth User",
+        });
+
+        // Recreated in Supabase Auth with a new UUID for the same email
+        const secondBoot = await ensureUserAndDefaultWorkspace(db, {
+          id: newUserId,
+          email: sharedEmail,
+          fullName: "New Auth User",
+        });
+
+        expect(secondBoot.user.id).toBe(newUserId);
+        expect(secondBoot.user.email).toBe(sharedEmail);
+        expect(secondBoot.defaultWorkspace.id).not.toBe(
+          firstBoot.defaultWorkspace.id
+        );
+
+        // Old row is archived non-destructively and new user cannot access old workspace
+        const [archivedOld] = await db
+          .select()
+          .from(schema.users)
+          .where(eq(schema.users.id, oldUserId));
+        expect(archivedOld?.status).toBe("deleted");
+        expect(archivedOld?.email).toContain("archived+");
+
+        const crossCheck = await findOwnedWorkspaceById(
+          db,
+          newUserId,
+          firstBoot.defaultWorkspace.id
+        );
+        expect(crossCheck).toBeNull();
+      } finally {
+        await db
+          .delete(schema.users)
+          .where(inArray(schema.users.id, [oldUserId, newUserId]));
+      }
     }, 20000);
   }
 );
