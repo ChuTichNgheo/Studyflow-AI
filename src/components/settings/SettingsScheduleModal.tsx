@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  BellRing,
   Calendar,
   KeyRound,
   Layers,
@@ -15,6 +16,8 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/http/api-client";
 import { AiByokSettingsPanel } from "./AiByokSettingsPanel";
+import type { BeforeInstallPromptEvent } from "./DemoToolkitModal";
+import { NotificationsSyncPanel } from "./NotificationsSyncPanel";
 import { WorkspaceSettingsPanel } from "./WorkspaceSettingsPanel";
 import {
   DAY_LABELS_FULL,
@@ -24,7 +27,12 @@ import {
   type WorkspaceSummaryDTO,
 } from "@/types/studyflow";
 
-export type SettingsModalTab = "fixed" | "prefs" | "ai" | "workspace";
+export type SettingsModalTab =
+  | "fixed"
+  | "prefs"
+  | "notifications"
+  | "ai"
+  | "workspace";
 
 interface SettingsScheduleModalProps {
   open: boolean;
@@ -33,6 +41,11 @@ interface SettingsScheduleModalProps {
   fixedBlocks: FixedBlockDTO[];
   activeWorkspace: WorkspaceSummaryDTO;
   workspacesCount: number;
+  installPromptEvent?: BeforeInstallPromptEvent | null;
+  isStandalonePwa?: boolean;
+  onInstallPwa?: () => Promise<void>;
+  onSampleResetDone?: () => Promise<void>;
+  onNotifyToast?: (msg: string) => void;
   onClose: () => void;
   onUpdated: (message: string) => Promise<void>;
   onWorkspaceUpdated: (payload: {
@@ -59,6 +72,11 @@ export function SettingsScheduleModal({
   fixedBlocks,
   activeWorkspace,
   workspacesCount,
+  installPromptEvent = null,
+  isStandalonePwa = false,
+  onInstallPwa,
+  onSampleResetDone,
+  onNotifyToast,
   onClose,
   onUpdated,
   onWorkspaceUpdated,
@@ -186,86 +204,105 @@ export function SettingsScheduleModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-xs"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-              <Settings className="h-5 w-5" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--muted)] text-[var(--foreground)]">
+              <Settings className="h-4.5 w-4.5" />
             </div>
             <div>
-              <h2 className="text-base font-bold">
-                Quản lý Thời khóa biểu & Giờ ngủ
+              <h2 className="text-base font-bold tracking-tight">
+                Trung tâm Cài đặt &amp; Hệ thống
               </h2>
-              <p className="text-xs text-slate-500">
-                Thuật toán Deterministic Scheduler luôn né 100% các khung giờ này.
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Quản lý lịch cố định, giờ nghỉ, thông báo PWA, AI/BYOK và không gian làm việc.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Đóng cài đặt"
+            className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Tabs */}
-        <div className="flex gap-1 border-b border-slate-200 bg-slate-50 px-5 py-2 dark:border-slate-800 dark:bg-slate-950/40">
+        {/* Unified Settings Tabs */}
+        <div className="flex gap-1 overflow-x-auto border-b border-[var(--border)] bg-[var(--background)] px-5 py-2">
           <button
             type="button"
             onClick={() => setTab("fixed")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               tab === "fixed"
-                ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-800 dark:text-blue-400"
-                : "text-slate-500 hover:text-slate-800"
+                ? "border border-[var(--border)] bg-[var(--card)] text-[var(--accent-text)] shadow-2xs"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             }`}
           >
             <Calendar className="h-3.5 w-3.5" />
-            TKB & Giờ bận ({fixedBlocks.length})
+            Lịch cố định ({fixedBlocks.length})
           </button>
           <button
             type="button"
             onClick={() => setTab("prefs")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               tab === "prefs"
-                ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-800 dark:text-blue-400"
-                : "text-slate-500 hover:text-slate-800"
+                ? "border border-[var(--border)] bg-[var(--card)] text-[var(--accent-text)] shadow-2xs"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             }`}
           >
             <Moon className="h-3.5 w-3.5" />
-            Giờ ngủ & Nhịp học
+            Giờ nghỉ &amp; Nhịp
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("notifications")}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              tab === "notifications"
+                ? "border border-[var(--border)] bg-[var(--card)] text-[var(--accent-text)] shadow-2xs"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            }`}
+          >
+            <BellRing className="h-3.5 w-3.5" />
+            Thông báo &amp; PWA
           </button>
           <button
             type="button"
             onClick={() => setTab("ai")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               tab === "ai"
-                ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-800 dark:text-blue-400"
-                : "text-slate-500 hover:text-slate-800"
+                ? "border border-[var(--border)] bg-[var(--card)] text-[var(--accent-text)] shadow-2xs"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             }`}
           >
             <KeyRound className="h-3.5 w-3.5" />
-            AI & BYOK
+            AI &amp; BYOK
           </button>
           <button
             type="button"
             onClick={() => setTab("workspace")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               tab === "workspace"
-                ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-800 dark:text-blue-400"
-                : "text-slate-500 hover:text-slate-800"
+                ? "border border-[var(--border)] bg-[var(--card)] text-[var(--accent-text)] shadow-2xs"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
-            Workspace & Vai trò
+            Không gian
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5">
           {error && (
-            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
               {error}
             </div>
           )}
@@ -283,6 +320,19 @@ export function SettingsScheduleModal({
             />
           ) : tab === "ai" ? (
             <AiByokSettingsPanel />
+          ) : tab === "notifications" ? (
+            <NotificationsSyncPanel
+              installPromptEvent={installPromptEvent}
+              isStandalonePwa={isStandalonePwa}
+              onInstallPwa={onInstallPwa ?? (async () => {})}
+              onSampleResetDone={async () => {
+                if (onSampleResetDone) {
+                  await onSampleResetDone();
+                }
+                onClose();
+              }}
+              onNotifyToast={onNotifyToast ?? (() => {})}
+            />
           ) : tab === "fixed" ? (
             <div className="space-y-5">
               <form

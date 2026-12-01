@@ -4,10 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  BellRing,
   Flame,
   ImagePlus,
   MessageSquareText,
+  PanelLeft,
+  PanelLeftClose,
   Search,
   Settings,
   ShieldCheck,
@@ -32,10 +33,7 @@ import {
   type RescheduleApiResponse,
 } from "@/components/reschedule/PanicRescheduleDialog";
 import { RoadmapWorkspace } from "@/components/roadmap/RoadmapWorkspace";
-import {
-  DemoToolkitModal,
-  type BeforeInstallPromptEvent,
-} from "@/components/settings/DemoToolkitModal";
+import type { BeforeInstallPromptEvent } from "@/components/settings/DemoToolkitModal";
 import {
   SettingsScheduleModal,
   type SettingsModalTab,
@@ -124,16 +122,19 @@ export function StudyFlowWorkspace({
     useState<SettingsModalTab>("fixed");
   const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false);
   const [rescheduleModalOpen, setRescheduleModalOpen] = useState(false);
-  const [demoToolkitOpen, setDemoToolkitOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [desktopChatOpen, setDesktopChatOpen] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Global Ctrl+K / Cmd+K Command Palette shortcut
+  // Global Ctrl+K (Command Palette) & Ctrl+J (Toggle AI Sidebar) shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setDesktopChatOpen((prev) => !prev);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -457,6 +458,7 @@ export function StudyFlowWorkspace({
   );
 
   const handleAskAiPrompt = useCallback((prompt: string) => {
+    setDesktopChatOpen(true);
     setMobileTab("chat");
     setExternalPrompt({ id: Date.now(), text: prompt });
   }, []);
@@ -509,8 +511,8 @@ export function StudyFlowWorkspace({
       maxWorkspaces={maxWorkspaces}
     >
       <div className="flex h-dvh flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
-        {/* Precision Utility Top Bar (2026 Calm SaaS) */}
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--card)]/90 px-3.5 py-2 backdrop-blur-md">
+        {/* Precision Utility Top Bar (2026 Calm SaaS — z-40 keeps dropdowns cleanly above main & sticky calendar headers) */}
+        <header className="relative z-40 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--card)]/90 px-3.5 py-2 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-2">
             <div
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[var(--primary-foreground)] shadow-xs transition-colors"
@@ -542,6 +544,31 @@ export function StudyFlowWorkspace({
               }}
               onLogout={handleLogout}
             />
+
+            <button
+              type="button"
+              onClick={() => setDesktopChatOpen((prev) => !prev)}
+              title={
+                desktopChatOpen
+                  ? "Thu gọn khung AI Chat để xem rộng (Ctrl+J)"
+                  : "Mở lại khung AI Chat (Ctrl+J)"
+              }
+              aria-label="Ẩn hoặc hiện khung AI Chat"
+              className={`hidden items-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition lg:inline-flex ${
+                desktopChatOpen
+                  ? "border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                  : "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
+              }`}
+            >
+              {desktopChatOpen ? (
+                <PanelLeftClose className="h-3.5 w-3.5" />
+              ) : (
+                <>
+                  <PanelLeft className="h-3.5 w-3.5" />
+                  <span className="hidden xl:inline">Mở AI</span>
+                </>
+              )}
+            </button>
           </div>
 
           {/* Desktop Right-Pane Mode Switcher with Framer Motion Sliding Pill */}
@@ -631,16 +658,6 @@ export function StudyFlowWorkspace({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setDemoToolkitOpen(true)}
-              className="hidden items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-semibold text-[var(--foreground)]/85 transition hover:bg-[var(--muted)] md:inline-flex"
-              title="Thông báo Web Push, Cài ứng dụng PWA & Xuất lịch .ics"
-            >
-              <BellRing className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span className="hidden 2xl:inline">Thông báo &amp; Đồng bộ</span>
-            </button>
-
             <ThemeToggleButton />
 
             <button
@@ -650,7 +667,7 @@ export function StudyFlowWorkspace({
                 setSettingsModalOpen(true);
               }}
               className="inline-flex items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-              title="Cài đặt lịch cố định, giờ ngủ, AI & Workspace"
+              title="Trung tâm Cài đặt: Lịch cố định, Giờ nghỉ, Thông báo PWA, AI & Không gian"
             >
               <Settings className="h-4 w-4" />
             </button>
@@ -672,14 +689,24 @@ export function StudyFlowWorkspace({
           )}
         </AnimatePresence>
 
-        {/* Main Split-View Workspace (keyed by activeWorkspace.id to isolate UI state cleanly) */}
+        {/* Main Split-View Workspace (collapsible AI Chat on desktop for full-width breathing room) */}
         <main
           key={activeWorkspace.id}
-          className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[400px_1fr] xl:grid-cols-[420px_1fr]"
+          className={`grid min-h-0 flex-1 grid-cols-1 ${
+            desktopChatOpen
+              ? "lg:grid-cols-[380px_1fr] xl:grid-cols-[400px_1fr]"
+              : "lg:grid-cols-1"
+          }`}
         >
           <section
             className={`min-h-0 border-r border-[var(--border)] ${
-              mobileTab === "chat" ? "block" : "hidden lg:block"
+              mobileTab === "chat"
+                ? desktopChatOpen
+                  ? "block"
+                  : "block lg:hidden"
+                : desktopChatOpen
+                ? "hidden lg:block"
+                : "hidden"
             }`}
           >
             <ChatPanel
@@ -698,6 +725,7 @@ export function StudyFlowWorkspace({
               onOpenLightbox={setLightboxPhoto}
               onCommitWhatIfEvent={handleCommitWhatIfEvent}
               externalPrompt={externalPrompt}
+              onCollapse={() => setDesktopChatOpen(false)}
             />
           </section>
 
@@ -950,20 +978,6 @@ export function StudyFlowWorkspace({
           onCompleted={handleRescheduleCompleted}
         />
 
-        <DemoToolkitModal
-          open={demoToolkitOpen}
-          installPromptEvent={installPromptEvent}
-          isStandalonePwa={isStandalonePwa}
-          onInstallPwa={handleInstallPwa}
-          onClose={() => setDemoToolkitOpen(false)}
-          onDemoResetDone={async () => {
-            await reloadAllWorkspaceData();
-            setLatestShortfall(0);
-            setLatestAdvice(null);
-          }}
-          onNotifyToast={showToast}
-        />
-
         <TimetableUploadModal
           open={timetableModalOpen}
           onClose={() => setTimetableModalOpen(false)}
@@ -980,6 +994,15 @@ export function StudyFlowWorkspace({
           fixedBlocks={schedule.fixedBlocks}
           activeWorkspace={activeWorkspace}
           workspacesCount={workspaces.length}
+          installPromptEvent={installPromptEvent}
+          isStandalonePwa={isStandalonePwa}
+          onInstallPwa={handleInstallPwa}
+          onSampleResetDone={async () => {
+            await reloadAllWorkspaceData();
+            setLatestShortfall(0);
+            setLatestAdvice(null);
+          }}
+          onNotifyToast={showToast}
           onClose={() => setSettingsModalOpen(false)}
           onUpdated={async (msg) => {
             await refreshSchedule();
@@ -1038,8 +1061,11 @@ export function StudyFlowWorkspace({
           activeWorkspace={activeWorkspace}
           workspaces={workspaces}
           maxWorkspaces={maxWorkspaces}
+          chatSidebarOpen={desktopChatOpen}
+          onToggleChatSidebar={() => setDesktopChatOpen((prev) => !prev)}
           onNavigateTab={(tab) => {
             if (tab === "chat") {
+              setDesktopChatOpen(true);
               setMobileTab("chat");
               return;
             }
@@ -1049,14 +1075,20 @@ export function StudyFlowWorkspace({
           }}
           onOpenReschedule={() => setRescheduleModalOpen(true)}
           onOpenTimetableOcr={() => setTimetableModalOpen(true)}
-          onOpenDemoToolkit={() => setDemoToolkitOpen(true)}
+          onOpenDemoToolkit={() => {
+            setSettingsInitialTab("notifications");
+            setSettingsModalOpen(true);
+          }}
           onOpenSettings={(tab) => {
             setSettingsInitialTab(tab ?? "fixed");
             setSettingsModalOpen(true);
           }}
           onOpenCreateWorkspace={() => setCreateWorkspaceOpen(true)}
           onSwitchWorkspace={(id) => void handleSwitchWorkspace(id)}
-          onAskAiPrompt={handleAskAiPrompt}
+          onAskAiPrompt={(prompt) => {
+            setDesktopChatOpen(true);
+            handleAskAiPrompt(prompt);
+          }}
         />
       </div>
     </PersonaProvider>

@@ -149,16 +149,16 @@ export function CalendarWorkspace({
     nowMinutes <= END_HOUR * 60;
 
   return (
-    <div className="flex h-full flex-col bg-slate-50/70 dark:bg-slate-950">
-      {/* Calendar Top Controls */}
-      <div className="border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+    <div className="flex h-full flex-col bg-[var(--background)] text-[var(--foreground)]">
+      {/* Calendar Top Controls (z-30 keeps goal filter dropdown above sticky day headers) */}
+      <div className="relative z-30 border-b border-[var(--border)] bg-[var(--card)] px-4 py-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="inline-flex items-center rounded-xl border border-[var(--border)] bg-[var(--background)] p-0.5">
               <button
                 type="button"
                 onClick={() => navigate(-1)}
-                className="rounded-lg p-1.5 text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition hover:bg-[var(--card)] hover:text-[var(--foreground)]"
                 title="Trước"
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -166,26 +166,26 @@ export function CalendarWorkspace({
               <button
                 type="button"
                 onClick={() => setAnchorDate(todayVN)}
-                className="rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-700"
+                className="rounded-lg px-2.5 py-1 text-xs font-semibold text-[var(--foreground)] transition hover:bg-[var(--card)]"
               >
                 Hôm nay
               </button>
               <button
                 type="button"
                 onClick={() => navigate(1)}
-                className="rounded-lg p-1.5 text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition hover:bg-[var(--card)] hover:text-[var(--foreground)]"
                 title="Sau"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+            <h2 className="font-mono text-sm font-bold tabular-nums text-[var(--foreground)]">
               {rangeLabel}
             </h2>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Compact Goal Filter Dropdown (không bao giờ tràn 2 hàng!) */}
+            {/* Compact Goal Filter Dropdown */}
             {goals.length > 0 && (
               <div className="relative">
                 <button
@@ -193,8 +193,8 @@ export function CalendarWorkspace({
                   onClick={() => setGoalMenuOpen((o) => !o)}
                   className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
                     selectedGoalId
-                      ? "border-blue-400 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
+                      : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]/85 hover:bg-[var(--muted)]"
                   }`}
                 >
                   <Filter className="h-3.5 w-3.5 opacity-70" />
@@ -213,23 +213,25 @@ export function CalendarWorkspace({
                       onClick={() => setGoalMenuOpen(false)}
                       className="fixed inset-0 z-30"
                     />
-                    <div className="absolute right-0 z-40 mt-1.5 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                    <div className="absolute right-0 z-40 mt-1.5 w-72 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--popover)] shadow-xl">
                       <button
                         type="button"
                         onClick={() => {
                           setSelectedGoalId(null);
                           setGoalMenuOpen(false);
                         }}
-                        className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 ${
+                        className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold hover:bg-[var(--muted)] ${
                           selectedGoalId === null
-                            ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white"
-                            : "text-slate-600 dark:text-slate-300"
+                            ? "bg-[var(--muted)] text-[var(--foreground)]"
+                            : "text-[var(--muted-foreground)]"
                         }`}
                       >
                         <span>Hiển thị tất cả mục tiêu</span>
-                        <span className="font-mono text-[11px]">{goals.length}</span>
+                        <span className="font-mono text-[11px] tabular-nums">
+                          {goals.length}
+                        </span>
                       </button>
-                      <div className="max-h-60 divide-y divide-slate-100 overflow-y-auto border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
+                      <div className="max-h-60 divide-y divide-[var(--border)] overflow-y-auto border-t border-[var(--border)]">
                         {goals.map((goal) => {
                           const goalSessions = sessions.filter(
                             (s) => s.goalId === goal.id && s.status !== "rescheduled"
@@ -241,8 +243,8 @@ export function CalendarWorkspace({
                           return (
                             <div
                               key={goal.id}
-                              className={`flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/70 ${
-                                isSelected ? "bg-blue-50/70 dark:bg-blue-950/40" : ""
+                              className={`flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-[var(--muted)]/60 ${
+                                isSelected ? "bg-[var(--accent-soft)]" : ""
                               }`}
                             >
                               <button
@@ -257,10 +259,10 @@ export function CalendarWorkspace({
                                   className="h-2.5 w-2.5 shrink-0 rounded-full"
                                   style={{ backgroundColor: goal.color }}
                                 />
-                                <span className="truncate font-medium text-slate-800 dark:text-slate-100">
+                                <span className="truncate font-medium text-[var(--foreground)]">
                                   {goal.title}
                                 </span>
-                                <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                                <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--muted-foreground)]">
                                   {doneCount}/{goalSessions.length}
                                 </span>
                               </button>
@@ -268,7 +270,7 @@ export function CalendarWorkspace({
                                 type="button"
                                 onClick={() => void onDeleteGoal(goal.id)}
                                 title={`Xóa "${goal.title}"`}
-                                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                className="rounded p-1 text-[var(--muted-foreground)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -282,14 +284,14 @@ export function CalendarWorkspace({
               </div>
             )}
 
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
+            <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--muted)] p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => setViewMode("week")}
                 className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                   viewMode === "week"
-                    ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-900 dark:text-blue-400"
-                    : "text-slate-500"
+                    ? "bg-[var(--card)] text-[var(--accent-text)] shadow-2xs"
+                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 }`}
               >
                 Tuần
@@ -299,8 +301,8 @@ export function CalendarWorkspace({
                 onClick={() => setViewMode("day")}
                 className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                   viewMode === "day"
-                    ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-900 dark:text-blue-400"
-                    : "text-slate-500"
+                    ? "bg-[var(--card)] text-[var(--accent-text)] shadow-2xs"
+                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 }`}
               >
                 Ngày
@@ -310,8 +312,8 @@ export function CalendarWorkspace({
                 onClick={() => setViewMode("month30")}
                 className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                   viewMode === "month30"
-                    ? "bg-white text-rose-600 shadow-2xs dark:bg-slate-900 dark:text-rose-400"
-                    : "text-slate-500"
+                    ? "bg-[var(--card)] text-[var(--accent-text)] shadow-2xs"
+                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 }`}
               >
                 30 ngày
@@ -344,8 +346,8 @@ export function CalendarWorkspace({
         <div ref={scrollContainerRef} className="flex-1 overflow-auto">
         <div className={viewMode === "week" ? "min-w-[680px]" : "min-w-full"}>
           {/* Sticky Day Headers */}
-          <div className="sticky top-0 z-20 flex border-b border-slate-200 bg-white/95 backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900/95">
-            <div className="w-14 shrink-0 border-r border-slate-200 px-2 py-2 text-center text-[10px] font-semibold text-slate-400 dark:border-slate-800">
+          <div className="sticky top-0 z-20 flex border-b border-[var(--border)] bg-[var(--card)]/95 backdrop-blur-xs">
+            <div className="w-14 shrink-0 border-r border-[var(--border)] px-2 py-2 text-center font-mono text-[10px] font-semibold text-[var(--muted-foreground)]">
               GMT+7
             </div>
             <div
@@ -367,19 +369,22 @@ export function CalendarWorkspace({
                       setAnchorDate(dateStr);
                       if (viewMode === "week") setViewMode("day");
                     }}
-                    className={`border-r border-slate-100 px-2 py-2 text-center transition hover:bg-slate-50 last:border-r-0 dark:border-slate-800/80 dark:hover:bg-slate-800/40 ${
-                      isToday ? "bg-blue-50/60 dark:bg-blue-950/30" : ""
+                    className={`border-r border-[var(--border)] px-2 py-2 text-center transition hover:bg-[var(--muted)]/60 last:border-r-0 ${
+                      isToday ? "bg-[var(--accent-soft)]" : ""
                     }`}
                   >
-                    <div className="text-[11px] font-medium text-slate-500">
+                    <div className="text-[11px] font-medium text-[var(--muted-foreground)]">
                       {DAY_LABELS_SHORT[dow]}
                     </div>
                     <div
-                      className={`mx-auto mt-0.5 flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
+                      className={`mx-auto mt-0.5 flex h-7 w-7 items-center justify-center rounded-full font-mono text-xs font-bold tabular-nums ${
                         isToday
-                          ? "bg-blue-600 text-white"
-                          : "text-slate-800 dark:text-slate-100"
+                          ? "text-[var(--primary-foreground)]"
+                          : "text-[var(--foreground)]"
                       }`}
+                      style={
+                        isToday ? { backgroundColor: "var(--primary)" } : undefined
+                      }
                     >
                       {dateStr.slice(8, 10)}
                     </div>
@@ -392,14 +397,14 @@ export function CalendarWorkspace({
           {/* Grid Body */}
           <div className="relative flex" style={{ height: TOTAL_HEIGHT }}>
             {/* Time Axis */}
-            <div className="w-14 shrink-0 border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <div className="w-14 shrink-0 border-r border-[var(--border)] bg-[var(--card)]">
               {HOURS.map((hour) => (
                 <div
                   key={hour}
                   style={{ height: HOUR_HEIGHT }}
                   className="relative pr-2 text-right"
                 >
-                  <span className="-top-2 relative font-mono text-[10px] text-slate-400">
+                  <span className="-top-2 relative font-mono text-[10px] tabular-nums text-[var(--muted-foreground)]">
                     {String(hour).padStart(2, "0")}:00
                   </span>
                 </div>

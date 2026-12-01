@@ -73,6 +73,8 @@ describe("Auth & HTTP Boundary Unit Guards", () => {
       "src/server/auth/workspace-context.ts",
       "src/app/auth/callback/route.ts",
       "src/app/api/auth/verify-otp/route.ts",
+      "src/app/api/auth/login/route.ts",
+      "src/app/api/auth/signup/route.ts",
     ];
 
     for (const relPath of filesToCheck) {
@@ -82,5 +84,36 @@ describe("Auth & HTTP Boundary Unit Guards", () => {
         `${relPath} must NEVER call getSession() on the server (SECURITY_TENANCY.md §1)`
       ).not.toMatch(/\.auth\.getSession\s*\(/);
     }
+  });
+
+  it("rejects invalid Email+Password payloads on /api/auth/login and /api/auth/signup with 400 VALIDATION_ERROR", async () => {
+    const { POST: loginPost } = await import("@/app/api/auth/login/route");
+    const { POST: signupPost } = await import("@/app/api/auth/signup/route");
+
+    const badLoginReq = new Request("http://localhost:3000/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "not-an-email", password: "123" }),
+    });
+    const loginRes = await loginPost(badLoginReq);
+    expect(loginRes.status).toBe(400);
+    const loginBody = await loginRes.json();
+    expect(loginBody.ok).toBe(false);
+    expect(loginBody.error.code).toBe("VALIDATION_ERROR");
+
+    const badSignupReq = new Request("http://localhost:3000/api/auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "user@example.com",
+        password: "123",
+        role: "admin", // strict schema must reject unknown privilege fields
+      }),
+    });
+    const signupRes = await signupPost(badSignupReq);
+    expect(signupRes.status).toBe(400);
+    const signupBody = await signupRes.json();
+    expect(signupBody.ok).toBe(false);
+    expect(signupBody.error.code).toBe("VALIDATION_ERROR");
   });
 });

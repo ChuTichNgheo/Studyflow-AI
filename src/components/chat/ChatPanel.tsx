@@ -16,6 +16,7 @@ import {
   Bot,
   Camera,
   Loader2,
+  PanelLeftClose,
   Send,
   Sparkles,
   Trash2,
@@ -78,6 +79,7 @@ interface ChatPanelProps {
     location?: string | null;
   }) => Promise<void>;
   externalPrompt?: { id: number; text: string } | null;
+  onCollapse?: () => void;
 }
 
 export function ChatPanel({
@@ -89,6 +91,7 @@ export function ChatPanel({
   onOpenLightbox,
   onCommitWhatIfEvent,
   externalPrompt,
+  onCollapse,
 }: ChatPanelProps) {
   const persona = usePersona();
   const [input, setInput] = useState("");
@@ -304,16 +307,29 @@ export function ChatPanel({
             </p>
           </div>
         </div>
-        {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={handleClearChat}
-            title="Xóa lịch sử hội thoại"
-            className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-rose-600"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        )}
+        <div className="flex items-center gap-1">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearChat}
+              title="Xóa lịch sử hội thoại"
+              className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-rose-600"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              title="Thu gọn khung AI Chat (Ctrl+J)"
+              aria-label="Thu gọn khung AI Chat"
+              className="hidden rounded-lg p-1.5 text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)] lg:inline-flex"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Messages Feed */}

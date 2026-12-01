@@ -23,8 +23,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = sendOtpSchema.parse(body);
 
-    const origin =
-      process.env.NEXT_PUBLIC_APP_URL?.trim() || new URL(request.url).origin;
+    const origin = (
+      process.env.NEXT_PUBLIC_APP_URL?.trim() || new URL(request.url).origin
+    ).replace(/\/+$/, "");
     const nextPath = sanitizeRedirectPath(parsed.next);
     const emailRedirectTo = `${origin}/auth/callback?next=${encodeURIComponent(nextPath)}`;
 

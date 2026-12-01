@@ -4,11 +4,15 @@ import { useState, type FormEvent } from "react";
 import {
   ArrowRight,
   CheckCircle2,
+  Eye,
+  EyeOff,
   KeyRound,
   Loader2,
+  Lock,
   Mail,
   ShieldCheck,
   Sparkles,
+  User,
 } from "lucide-react";
 import { BRAND_CONFIG } from "@/config/brand";
 import { apiFetch } from "@/lib/http/api-client";
@@ -28,20 +32,36 @@ const ERROR_MESSAGES: Record<string, string> = {
   callback_error: "Có lỗi xảy ra khi hoàn tất đăng nhập. Vui lòng thử lại.",
 };
 
+type AuthMode = "password" | "otp";
+type PasswordAction = "signin" | "signup";
+
 export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
-  const [step, setStep] = useState<"email" | "otp">("email");
+  const [authMode, setAuthMode] = useState<AuthMode>("password");
+  const [passwordAction, setPasswordAction] = useState<PasswordAction>("signin");
+  const [otpStep, setOtpStep] = useState<"email" | "otp">("email");
+
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState("");
+
   const [loadingGoogle, setLoadingGoogle] = useState(false);
-  const [loadingOtp, setLoadingOtp] = useState(false);
+  const [loadingSubmit, setLoadingSubmit] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(
     initialError ? ERROR_MESSAGES[initialError] ?? "Đăng nhập thất bại." : null
   );
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
-  async function handleGoogleLogin() {
+  const busy = loadingGoogle || loadingSubmit;
+
+  function resetAlerts() {
     setErrorMessage(null);
     setInfoMessage(null);
+  }
+
+  async function handleGoogleLogin() {
+    resetAlerts();
     setLoadingGoogle(true);
     try {
       const { url, anonKey } = getSupabasePublicEnv();
@@ -55,14 +75,14 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
           };
           if (settings.external?.google === false) {
             setErrorMessage(
-              "Đăng nhập Google chưa được bật trên Supabase (Authentication → Providers → Google). Bạn hãy dùng Email OTP bên dưới hoặc bật Google Provider."
+              "Đăng nhập Google chưa được bật trên Supabase (Authentication → Providers → Google). Bạn có thể đăng nhập ngay bằng Email + Mật khẩu bên dưới."
             );
             setLoadingGoogle(false);
             return;
           }
         }
       } catch {
-        // If preflight check fails transiently, continue with standard OAuth flow
+        // Continue with standard OAuth flow on transient preflight error
       }
 
       const supabase = createSupabaseBrowserClient();
@@ -87,11 +107,65 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
     }
   }
 
+  async function handlePasswordSubmit(e: FormEvent) {
+    e.preventDefault();
+    resetAlerts();
+    setLoadingSubmit(true);
+
+    try {
+      if (passwordAction === "signin") {
+        await apiFetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: email.trim(),
+            password,
+          }),
+        });
+        window.location.assign(nextPath);
+        return;
+      }
+
+      const data = await apiFetch<{
+        signedIn: boolean;
+        requiresEmailConfirmation: boolean;
+      }>("/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+          fullName: fullName.trim() || undefined,
+          next: nextPath,
+        }),
+      });
+
+      if (data.signedIn) {
+        window.location.assign(nextPath);
+        return;
+      }
+
+      setInfoMessage(
+        "Đã tạo tài khoản thành công. Hãy mở email xác nhận từ Supabase (hoặc tắt Confirm Email trong Supabase Auth rồi đăng nhập lại)."
+      );
+      setPasswordAction("signin");
+      setLoadingSubmit(false);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : passwordAction === "signin"
+          ? "Đăng nhập thất bại. Vui lòng kiểm tra lại email và mật khẩu."
+          : "Không thể tạo tài khoản. Vui lòng thử lại."
+      );
+      setLoadingSubmit(false);
+    }
+  }
+
   async function handleSendOtp(e: FormEvent) {
     e.preventDefault();
-    setErrorMessage(null);
-    setInfoMessage(null);
-    setLoadingOtp(true);
+    resetAlerts();
+    setLoadingSubmit(true);
 
     try {
       await apiFetch("/api/auth/otp", {
@@ -100,9 +174,9 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
         body: JSON.stringify({ email: email.trim(), next: nextPath }),
       });
 
-      setStep("otp");
+      setOtpStep("otp");
       setInfoMessage(
-        "Đã gửi mã xác thực 6 chữ số (hoặc liên kết đăng nhập) tới email của bạn."
+        "Đã gửi email xác thực. Hãy mở hộp thư bấm trực tiếp liên kết “Sign in” (mở bằng Chrome/Safari), hoặc nhập mã 6 chữ số bên dưới nếu email có kèm mã."
       );
     } catch (err) {
       setErrorMessage(
@@ -111,14 +185,14 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
           : "Không thể gửi mã OTP. Vui lòng thử lại."
       );
     } finally {
-      setLoadingOtp(false);
+      setLoadingSubmit(false);
     }
   }
 
   async function handleVerifyOtp(e: FormEvent) {
     e.preventDefault();
     setErrorMessage(null);
-    setLoadingOtp(true);
+    setLoadingSubmit(true);
 
     try {
       await apiFetch("/api/auth/verify-otp", {
@@ -127,7 +201,6 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
         body: JSON.stringify({ email: email.trim(), token: otp.trim() }),
       });
 
-      // Full navigation ensures fresh HttpOnly auth + workspace cookies are sent cleanly to SSR
       window.location.assign(nextPath);
       return;
     } catch (err) {
@@ -136,45 +209,326 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
           ? err.message
           : "Mã OTP không hợp lệ hoặc đã hết hạn."
       );
-      setLoadingOtp(false);
+      setLoadingSubmit(false);
     }
   }
 
   return (
-    <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] p-7 shadow-lg shadow-black/[0.03] dark:shadow-black/30">
-      <div className="mb-6">
+    <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-lg shadow-black/[0.03] sm:p-7 dark:shadow-black/30">
+      <div className="mb-5">
         <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-text)]">
           <Sparkles className="h-3 w-3" />
           Workspace đồng bộ đám mây
         </div>
         <h1 className="text-2xl font-extrabold tracking-tight text-[var(--foreground)]">
-          Đăng nhập {BRAND_CONFIG.appName}
+          {authMode === "password" && passwordAction === "signup"
+            ? `Tạo tài khoản ${BRAND_CONFIG.appName}`
+            : `Đăng nhập ${BRAND_CONFIG.appName}`}
         </h1>
         <p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">
-          Đồng bộ lịch học, minh chứng & tiến độ an toàn đa thiết bị
+          Đồng bộ lịch trình, minh chứng &amp; tiến độ an toàn đa thiết bị
         </p>
       </div>
 
       {errorMessage && (
         <div
           role="alert"
-          className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300"
+          className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-700 sm:text-sm dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300"
         >
           {errorMessage}
         </div>
       )}
 
       {infoMessage && (
-        <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300">
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-800 sm:text-sm dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span>{infoMessage}</span>
         </div>
       )}
 
+      {/* Mode Switcher: Password (Default, Instant) vs Email OTP */}
+      <div className="mb-4 grid grid-cols-2 rounded-xl border border-[var(--border)] bg-[var(--muted)] p-1 text-xs font-semibold">
+        <button
+          type="button"
+          onClick={() => {
+            setAuthMode("password");
+            resetAlerts();
+          }}
+          className={`rounded-lg py-1.5 transition ${
+            authMode === "password"
+              ? "border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xs"
+              : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+          }`}
+        >
+          Tài khoản &amp; Mật khẩu
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setAuthMode("otp");
+            resetAlerts();
+          }}
+          className={`rounded-lg py-1.5 transition ${
+            authMode === "otp"
+              ? "border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xs"
+              : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+          }`}
+        >
+          Email OTP
+        </button>
+      </div>
+
+      {authMode === "password" ? (
+        <form onSubmit={handlePasswordSubmit} className="space-y-3.5">
+          {passwordAction === "signup" && (
+            <div>
+              <label
+                htmlFor="login-fullname"
+                className="mb-1.5 block text-xs font-semibold text-[var(--foreground)]/85"
+              >
+                Họ và tên (tùy chọn)
+              </label>
+              <div className="relative">
+                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
+                <input
+                  id="login-fullname"
+                  type="text"
+                  autoComplete="name"
+                  placeholder="Nguyễn Văn A"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] py-2.5 pl-9 pr-3 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/70 outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--ring)]"
+                />
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="login-email-password"
+              className="mb-1.5 block text-xs font-semibold text-[var(--foreground)]/85"
+            >
+              Địa chỉ Email
+            </label>
+            <div className="relative">
+              <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
+              <input
+                id="login-email-password"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="ban@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] py-2.5 pl-9 pr-3 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/70 outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--ring)]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="login-password"
+              className="mb-1.5 block text-xs font-semibold text-[var(--foreground)]/85"
+            >
+              Mật khẩu
+            </label>
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
+              <input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={6}
+                autoComplete={
+                  passwordAction === "signin"
+                    ? "current-password"
+                    : "new-password"
+                }
+                placeholder="Ít nhất 6 ký tự"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] py-2.5 pl-9 pr-10 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/70 outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--ring)]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy || !email.trim() || password.length < 6}
+            className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] shadow-xs transition hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-60"
+            style={{ backgroundColor: "var(--primary)" }}
+          >
+            {loadingSubmit ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <>
+                <span>
+                  {passwordAction === "signin"
+                    ? "Đăng nhập vào Workspace"
+                    : "Tạo tài khoản mới"}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </>
+            )}
+          </button>
+
+          <div className="text-center text-xs text-[var(--muted-foreground)]">
+            {passwordAction === "signin" ? (
+              <>
+                Chưa có mật khẩu?{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPasswordAction("signup");
+                    resetAlerts();
+                  }}
+                  className="font-semibold text-[var(--accent-text)] hover:underline"
+                >
+                  Đăng ký tài khoản mới
+                </button>
+              </>
+            ) : (
+              <>
+                Đã có tài khoản?{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPasswordAction("signin");
+                    resetAlerts();
+                  }}
+                  className="font-semibold text-[var(--accent-text)] hover:underline"
+                >
+                  Quay lại đăng nhập
+                </button>
+              </>
+            )}
+          </div>
+        </form>
+      ) : otpStep === "email" ? (
+        <form onSubmit={handleSendOtp} className="space-y-3.5">
+          <div>
+            <label
+              htmlFor="login-email"
+              className="mb-1.5 block text-xs font-semibold text-[var(--foreground)]/85"
+            >
+              Địa chỉ Email
+            </label>
+            <div className="relative">
+              <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
+              <input
+                id="login-email"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="ban@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] py-2.5 pl-9 pr-3 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/70 outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--ring)]"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy || !email.trim()}
+            className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] shadow-xs transition hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-60"
+            style={{ backgroundColor: "var(--primary)" }}
+          >
+            {loadingSubmit ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <>
+                <span>Gửi mã OTP qua Email</span>
+                <ArrowRight className="h-4 w-4" />
+              </>
+            )}
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={handleVerifyOtp} className="space-y-3.5">
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label
+                htmlFor="login-otp"
+                className="text-xs font-semibold text-[var(--foreground)]/85"
+              >
+                Mã OTP gửi tới {email}
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpStep("email");
+                  setOtp("");
+                  setErrorMessage(null);
+                }}
+                className="text-xs font-medium text-[var(--accent-text)] hover:underline"
+              >
+                Đổi email
+              </button>
+            </div>
+            <div className="relative">
+              <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
+              <input
+                id="login-otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                placeholder="Nhập mã 6 chữ số (nếu có)"
+                value={otp}
+                onChange={(e) =>
+                  setOtp(e.target.value.replace(/\D/g, "").slice(0, 8))
+                }
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] py-2.5 pl-9 pr-3 font-mono text-sm tracking-[0.2em] tabular-nums text-[var(--foreground)] outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--ring)]"
+              />
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted-foreground)]">
+              Nếu email chỉ có liên kết <strong>Sign in</strong>, hãy bấm trực tiếp vào đó bằng Chrome/Safari.
+            </p>
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy || otp.length < 6}
+            className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] shadow-xs transition hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-60"
+            style={{ backgroundColor: "var(--primary)" }}
+          >
+            {loadingSubmit ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <>
+                <span>Xác nhận &amp; Vào Workspace</span>
+                <ArrowRight className="h-4 w-4" />
+              </>
+            )}
+          </button>
+        </form>
+      )}
+
+      <div className="my-5 flex items-center gap-3">
+        <div className="h-px flex-1 bg-[var(--border)]" />
+        <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+          hoặc
+        </span>
+        <div className="h-px flex-1 bg-[var(--border)]" />
+      </div>
+
       <button
         type="button"
         onClick={handleGoogleLogin}
-        disabled={loadingGoogle || loadingOtp}
+        disabled={busy}
         className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-2.5 text-sm font-semibold text-[var(--foreground)] transition hover:bg-[var(--muted)] disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loadingGoogle ? (
@@ -202,111 +556,7 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
         <span>Tiếp tục với Google</span>
       </button>
 
-      <div className="my-5 flex items-center gap-3">
-        <div className="h-px flex-1 bg-[var(--border)]" />
-        <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-          hoặc Email OTP
-        </span>
-        <div className="h-px flex-1 bg-[var(--border)]" />
-      </div>
-
-      {step === "email" ? (
-        <form onSubmit={handleSendOtp} className="space-y-3.5">
-          <div>
-            <label
-              htmlFor="login-email"
-              className="mb-1.5 block text-xs font-semibold text-[var(--foreground)]/85"
-            >
-              Địa chỉ Email
-            </label>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
-              <input
-                id="login-email"
-                type="email"
-                required
-                autoComplete="email"
-                placeholder="ban@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] py-2.5 pl-9 pr-3 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/70 outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--ring)]"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loadingOtp || loadingGoogle || !email.trim()}
-            className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] shadow-xs transition hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-60"
-            style={{ backgroundColor: "var(--primary)" }}
-          >
-            {loadingOtp ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <>
-                <span>Gửi mã OTP qua Email</span>
-                <ArrowRight className="h-4 w-4" />
-              </>
-            )}
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={handleVerifyOtp} className="space-y-3.5">
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label
-                htmlFor="login-otp"
-                className="text-xs font-semibold text-[var(--foreground)]/85"
-              >
-                Mã OTP gửi tới {email}
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setStep("email");
-                  setOtp("");
-                  setErrorMessage(null);
-                }}
-                className="text-xs font-medium text-[var(--accent-text)] hover:underline"
-              >
-                Đổi email
-              </button>
-            </div>
-            <div className="relative">
-              <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
-              <input
-                id="login-otp"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                required
-                placeholder="Nhập mã 6 chữ số"
-                value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 8))}
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] py-2.5 pl-9 pr-3 font-mono text-sm tracking-[0.2em] tabular-nums text-[var(--foreground)] outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--ring)]"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loadingOtp || otp.length < 6}
-            className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] shadow-xs transition hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-60"
-            style={{ backgroundColor: "var(--primary)" }}
-          >
-            {loadingOtp ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <>
-                <span>Xác nhận & Vào Workspace</span>
-                <ArrowRight className="h-4 w-4" />
-              </>
-            )}
-          </button>
-        </form>
-      )}
-
-      <div className="mt-6 flex items-center justify-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+      <div className="mt-5 flex items-center justify-center gap-1.5 text-xs text-[var(--muted-foreground)]">
         <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
         <span>Bảo vệ bởi Supabase Auth + Cô lập dữ liệu Multi-Tenant</span>
       </div>

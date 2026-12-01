@@ -37,6 +37,8 @@ interface CommandPaletteProps {
   workspaces: WorkspaceSummaryDTO[];
   maxWorkspaces: number;
   onNavigateTab: (tab: PersonaTabKey | "chat") => void;
+  onToggleChatSidebar?: () => void;
+  chatSidebarOpen?: boolean;
   onOpenReschedule: () => void;
   onOpenTimetableOcr: () => void;
   onOpenDemoToolkit: () => void;
@@ -65,6 +67,8 @@ export function CommandPalette({
   workspaces,
   maxWorkspaces,
   onNavigateTab,
+  onToggleChatSidebar,
+  chatSidebarOpen = true,
   onOpenReschedule,
   onOpenTimetableOcr,
   onOpenDemoToolkit,
@@ -98,6 +102,22 @@ export function CommandPalette({
         icon: <MessageSquareText className="h-4 w-4" />,
         onSelect: () => onNavigateTab("chat"),
       },
+      ...(onToggleChatSidebar
+        ? [
+            {
+              id: "act-toggle-chat",
+              group: "Điều hướng" as const,
+              label: chatSidebarOpen
+                ? "Thu gọn khung AI Chat (mở rộng toàn màn hình)"
+                : "Mở lại khung AI Chat bên trái",
+              subtitle: "Phím tắt Ctrl+J / ⌘J trên máy tính",
+              keywords: "thu gon mo rong full screen chat sidebar ctrl j",
+              icon: <MessageSquareText className="h-4 w-4" />,
+              badge: "⌘J",
+              onSelect: onToggleChatSidebar,
+            },
+          ]
+        : []),
       ...PERSONA_TAB_ORDER.map((tabKey) => {
         const tab = persona.tabs[tabKey];
         return {
@@ -223,6 +243,7 @@ export function CommandPalette({
     return list;
   }, [
     activeWorkspace.id,
+    chatSidebarOpen,
     maxWorkspaces,
     onNavigateTab,
     onOpenCreateWorkspace,
@@ -231,6 +252,7 @@ export function CommandPalette({
     onOpenSettings,
     onOpenTimetableOcr,
     onSwitchWorkspace,
+    onToggleChatSidebar,
     persona,
     setTheme,
     theme,
