@@ -33,7 +33,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 };
 
 type AuthMode = "password" | "otp";
-type PasswordAction = "signin" | "signup";
+type PasswordAction = "signin" | "signup" | "forgot";
 
 export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
   const [authMode, setAuthMode] = useState<AuthMode>("password");
@@ -75,7 +75,7 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
           };
           if (settings.external?.google === false) {
             setErrorMessage(
-              "Đăng nhập Google chưa được bật trên Supabase (Authentication → Providers → Google). Bạn có thể đăng nhập ngay bằng Email + Mật khẩu bên dưới."
+              "Đăng nhập bằng Google hiện đang tạm tắt. Bạn có thể đăng nhập ngay bằng Email & Mật khẩu bên dưới."
             );
             setLoadingGoogle(false);
             return;
@@ -110,6 +110,41 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
   async function handlePasswordSubmit(e: FormEvent) {
     e.preventDefault();
     resetAlerts();
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+      setErrorMessage("Vui lòng nhập địa chỉ email hợp lệ.");
+      return;
+    }
+
+    if (passwordAction === "forgot") {
+      setLoadingSubmit(true);
+      try {
+        await apiFetch("/api/auth/forgot-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: trimmedEmail }),
+        });
+        setInfoMessage(
+          "Nếu email này đã đăng ký, chúng tôi đã gửi hướng dẫn khôi phục mật khẩu vào hộp thư của bạn. Bạn cũng có thể dùng tab Email OTP để đăng nhập ngay."
+        );
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : "Không thể gửi yêu cầu khôi phục mật khẩu lúc này."
+        );
+      } finally {
+        setLoadingSubmit(false);
+      }
+      return;
+    }
+
+    if (password.length < 6) {
+      setErrorMessage("Mật khẩu cần có ít nhất 6 ký tự.");
+      return;
+    }
+
     setLoadingSubmit(true);
 
     try {
@@ -118,7 +153,7 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            email: email.trim(),
+            email: trimmedEmail,
             password,
           }),
         });
@@ -133,7 +168,7 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: email.trim(),
+          email: trimmedEmail,
           password,
           fullName: fullName.trim() || undefined,
           next: nextPath,
@@ -146,7 +181,7 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
       }
 
       setInfoMessage(
-        "Đã tạo tài khoản thành công. Hãy mở email xác nhận từ Supabase (hoặc tắt Confirm Email trong Supabase Auth rồi đăng nhập lại)."
+        "Đã tạo tài khoản thành công. Vui lòng kiểm tra hộp thư để xác nhận email trước khi đăng nhập."
       );
       setPasswordAction("signin");
       setLoadingSubmit(false);
@@ -223,6 +258,8 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
         <h1 className="text-2xl font-extrabold tracking-tight text-[var(--foreground)]">
           {authMode === "password" && passwordAction === "signup"
             ? `Tạo tài khoản ${BRAND_CONFIG.appName}`
+            : authMode === "password" && passwordAction === "forgot"
+            ? "Khôi phục mật khẩu"
             : `Đăng nhập ${BRAND_CONFIG.appName}`}
         </h1>
         <p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">
@@ -279,7 +316,7 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
       </div>
 
       {authMode === "password" ? (
-        <form onSubmit={handlePasswordSubmit} className="space-y-3.5">
+        <form onSubmit={handlePasswordSubmit} noValidate className="space-y-3.5">
           {passwordAction === "signup" && (
             <div>
               <label
@@ -325,48 +362,64 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="login-password"
-              className="mb-1.5 block text-xs font-semibold text-[var(--foreground)]/85"
-            >
-              Mật khẩu
-            </label>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
-              <input
-                id="login-password"
-                type={showPassword ? "text" : "password"}
-                required
-                minLength={6}
-                autoComplete={
-                  passwordAction === "signin"
-                    ? "current-password"
-                    : "new-password"
-                }
-                placeholder="Ít nhất 6 ký tự"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] py-2.5 pl-9 pr-10 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/70 outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--ring)]"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              >
-                {showPassword ? (
-                  <EyeOff className="h-4 w-4" />
-                ) : (
-                  <Eye className="h-4 w-4" />
+          {passwordAction !== "forgot" && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="login-password"
+                  className="block text-xs font-semibold text-[var(--foreground)]/85"
+                >
+                  Mật khẩu
+                </label>
+                {passwordAction === "signin" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPasswordAction("forgot");
+                      resetAlerts();
+                    }}
+                    className="text-xs font-medium text-[var(--accent-text)] hover:underline"
+                  >
+                    Quên mật khẩu?
+                  </button>
                 )}
-              </button>
+              </div>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
+                <input
+                  id="login-password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={6}
+                  autoComplete={
+                    passwordAction === "signin"
+                      ? "current-password"
+                      : "new-password"
+                  }
+                  placeholder="Ít nhất 6 ký tự"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] py-2.5 pl-9 pr-10 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/70 outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--ring)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Ẩn ký tự mật khẩu" : "Hiện ký tự mật khẩu"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           <button
             type="submit"
-            disabled={busy || !email.trim() || password.length < 6}
+            disabled={busy}
             className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] shadow-xs transition hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-60"
             style={{ backgroundColor: "var(--primary)" }}
           >
@@ -376,7 +429,9 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
               <>
                 <span>
                   {passwordAction === "signin"
-                    ? "Đăng nhập vào Workspace"
+                    ? "Đăng nhập"
+                    : passwordAction === "forgot"
+                    ? "Gửi liên kết đặt lại mật khẩu"
                     : "Tạo tài khoản mới"}
                 </span>
                 <ArrowRight className="h-4 w-4" />
@@ -387,7 +442,7 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
           <div className="text-center text-xs text-[var(--muted-foreground)]">
             {passwordAction === "signin" ? (
               <>
-                Chưa có mật khẩu?{" "}
+                Chưa có tài khoản?{" "}
                 <button
                   type="button"
                   onClick={() => {
@@ -396,12 +451,12 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
                   }}
                   className="font-semibold text-[var(--accent-text)] hover:underline"
                 >
-                  Đăng ký tài khoản mới
+                  Đăng ký ngay
                 </button>
               </>
             ) : (
               <>
-                Đã có tài khoản?{" "}
+                {passwordAction === "forgot" ? "Nhớ mật khẩu rồi? " : "Đã có tài khoản? "}
                 <button
                   type="button"
                   onClick={() => {
@@ -558,7 +613,7 @@ export function LoginCard({ initialError, nextPath = "/" }: LoginCardProps) {
 
       <div className="mt-5 flex items-center justify-center gap-1.5 text-xs text-[var(--muted-foreground)]">
         <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-        <span>Bảo vệ bởi Supabase Auth + Cô lập dữ liệu Multi-Tenant</span>
+        <span>Đăng nhập bảo mật · Dữ liệu cá nhân được tách biệt hoàn toàn</span>
       </div>
     </div>
   );

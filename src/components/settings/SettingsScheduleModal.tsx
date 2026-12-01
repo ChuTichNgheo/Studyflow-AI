@@ -14,6 +14,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { TimeSelect24h } from "@/components/ui/TimeSelect24h";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { apiFetch } from "@/lib/http/api-client";
 import { AiByokSettingsPanel } from "./AiByokSettingsPanel";
 import type { BeforeInstallPromptEvent } from "./DemoToolkitModal";
@@ -48,6 +51,8 @@ interface SettingsScheduleModalProps {
   onNotifyToast?: (msg: string) => void;
   onClose: () => void;
   onUpdated: (message: string) => Promise<void>;
+  onFixedBlockAdded?: (block: FixedBlockDTO, message: string) => void;
+  onDeleteFixedBlockOptimistic?: (block: FixedBlockDTO) => Promise<void>;
   onWorkspaceUpdated: (payload: {
     workspace: WorkspaceSummaryDTO;
     workspaces: WorkspaceSummaryDTO[];
@@ -79,6 +84,8 @@ export function SettingsScheduleModal({
   onNotifyToast,
   onClose,
   onUpdated,
+  onFixedBlockAdded,
+  onDeleteFixedBlockOptimistic,
   onWorkspaceUpdated,
   onWorkspaceDeleted,
 }: SettingsScheduleModalProps) {
@@ -117,16 +124,30 @@ export function SettingsScheduleModal({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingDeleteBlock, setPendingDeleteBlock] =
+    useState<FixedBlockDTO | null>(null);
+  const [deletingBlockIds, setDeletingBlockIds] = useState<Set<string>>(
+    () => new Set()
+  );
+
+  useEscapeKey(open && !pendingDeleteBlock && !busy, onClose);
 
   if (!open) return null;
 
   const handleAddFixedBlock = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim()) {
+      setError("Vui lòng nhập tên lịch học hoặc việc bận.");
+      return;
+    }
+    if (endTime <= startTime) {
+      setError("Giờ kết thúc phải lớn hơn giờ bắt đầu.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await apiFetch("/api/fixed-blocks", {
+      const res = await apiFetch<{ item?: FixedBlockDTO }>("/api/fixed-blocks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -142,7 +163,11 @@ export function SettingsScheduleModal({
         fallbackErrorMessage: "Không thể thêm lịch bận.",
       });
       setTitle("");
-      await onUpdated("Đã thêm khung giờ cố định mới.");
+      if (res.item && onFixedBlockAdded) {
+        onFixedBlockAdded(res.item, "Đã thêm khung giờ cố định mới.");
+      } else {
+        await onUpdated("Đã thêm khung giờ cố định mới.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lỗi thêm lịch.");
     } finally {
@@ -150,19 +175,30 @@ export function SettingsScheduleModal({
     }
   };
 
-  const handleDeleteBlock = async (id: string) => {
-    setBusy(true);
+  const confirmDeleteBlock = async () => {
+    const block = pendingDeleteBlock;
+    if (!block || deletingBlockIds.has(block.id)) return;
+    setPendingDeleteBlock(null);
+    setDeletingBlockIds((prev) => new Set(prev).add(block.id));
     setError(null);
     try {
-      await apiFetch(`/api/fixed-blocks?id=${encodeURIComponent(id)}`, {
-        method: "DELETE",
-        fallbackErrorMessage: "Không thể xóa khung giờ cố định.",
-      });
-      await onUpdated("Đã xóa khung giờ cố định.");
+      if (onDeleteFixedBlockOptimistic) {
+        await onDeleteFixedBlockOptimistic(block);
+      } else {
+        await apiFetch(`/api/fixed-blocks?id=${encodeURIComponent(block.id)}`, {
+          method: "DELETE",
+          fallbackErrorMessage: "Không thể xóa khung giờ cố định.",
+        });
+        await onUpdated("Đã xóa khung giờ cố định.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lỗi xóa lịch.");
     } finally {
-      setBusy(false);
+      setDeletingBlockIds((prev) => {
+        const next = new Set(prev);
+        next.delete(block.id);
+        return next;
+      });
     }
   };
 
@@ -337,6 +373,7 @@ export function SettingsScheduleModal({
             <div className="space-y-5">
               <form
                 onSubmit={handleAddFixedBlock}
+                noValidate
                 className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40"
               >
                 <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
@@ -399,23 +436,23 @@ export function SettingsScheduleModal({
                       className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
                     />
                   )}
-                  <input
-                    type="time"
+                  <TimeSelect24h
                     value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
+                    onChange={setStartTime}
+                    ariaLabel="Giờ bắt đầu (24h)"
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
                   />
-                  <input
-                    type="time"
+                  <TimeSelect24h
                     value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
+                    onChange={setEndTime}
+                    ariaLabel="Giờ kết thúc (24h)"
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
                   />
                 </div>
 
                 <button
                   type="submit"
-                  disabled={busy || !title.trim()}
+                  disabled={busy}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                 >
                   {busy ? (
@@ -456,11 +493,17 @@ export function SettingsScheduleModal({
                       </div>
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => handleDeleteBlock(b.id)}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        disabled={busy || deletingBlockIds.has(b.id)}
+                        onClick={() => setPendingDeleteBlock(b)}
+                        title="Xóa khung giờ cố định"
+                        aria-label={`Xóa khung giờ ${b.title}`}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        {deletingBlockIds.has(b.id) ? (
+                          <Loader2 className="h-4 w-4 animate-spin text-rose-500" />
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
                       </button>
                     </div>
                   ))
@@ -474,10 +517,10 @@ export function SettingsScheduleModal({
                   <span className="font-semibold text-slate-600 dark:text-slate-300">
                     Giờ đi ngủ (né tuyệt đối)
                   </span>
-                  <input
-                    type="time"
+                  <TimeSelect24h
                     value={sleepStart}
-                    onChange={(e) => setSleepStart(e.target.value)}
+                    onChange={setSleepStart}
+                    ariaLabel="Giờ đi ngủ (24h)"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900"
                   />
                 </label>
@@ -485,10 +528,10 @@ export function SettingsScheduleModal({
                   <span className="font-semibold text-slate-600 dark:text-slate-300">
                     Giờ thức dậy
                   </span>
-                  <input
-                    type="time"
+                  <TimeSelect24h
                     value={sleepEnd}
-                    onChange={(e) => setSleepEnd(e.target.value)}
+                    onChange={setSleepEnd}
+                    ariaLabel="Giờ thức dậy (24h)"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900"
                   />
                 </label>
@@ -588,6 +631,19 @@ export function SettingsScheduleModal({
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteBlock)}
+        title="Xóa khung giờ cố định?"
+        description={
+          pendingDeleteBlock
+            ? `Bạn có chắc muốn xóa "${pendingDeleteBlock.title}" (${pendingDeleteBlock.startTime}–${pendingDeleteBlock.endTime}) khỏi lịch cố định?`
+            : ""
+        }
+        confirmLabel="Xóa khung giờ"
+        onConfirm={confirmDeleteBlock}
+        onCancel={() => setPendingDeleteBlock(null)}
+      />
     </div>
   );
 }

@@ -309,19 +309,19 @@ export function AdminTelemetryDashboard({
                 Chưa có log AI trong khoảng {windowDays} ngày qua.
               </div>
             ) : (
-              <div className="mt-5 flex h-44 items-end gap-1.5 overflow-x-auto pb-1">
+              <div className="mt-5 flex h-48 items-end gap-2.5 overflow-x-auto pb-1">
                 {data.ai.dailyTrend.map((point) => {
                   const pct = Math.max(
-                    8,
+                    10,
                     Math.round((point.calls / maxDailyCalls) * 100)
                   );
                   return (
                     <div
                       key={point.date}
-                      className="group flex min-w-[26px] flex-1 flex-col items-center gap-1"
+                      className="group flex min-w-[38px] max-w-[60px] flex-1 flex-col items-center gap-1"
                       title={`${point.date}: ${point.calls} calls (${point.errorCalls} lỗi) · ${formatUsd(point.estimatedUsd)}`}
                     >
-                      <span className="text-[10px] font-semibold text-slate-500 opacity-0 transition group-hover:opacity-100">
+                      <span className="font-mono text-[10px] font-bold tabular-nums text-slate-600 dark:text-slate-300">
                         {point.calls}
                       </span>
                       <div className="flex h-32 w-full items-end rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
@@ -334,7 +334,7 @@ export function AdminTelemetryDashboard({
                           style={{ height: `${pct}%` }}
                         />
                       </div>
-                      <span className="text-[10px] text-slate-400">
+                      <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
                         {point.date.slice(5)}
                       </span>
                     </div>

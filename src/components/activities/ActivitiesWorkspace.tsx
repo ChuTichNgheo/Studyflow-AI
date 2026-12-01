@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   Loader2,
   Maximize2,
+  Pencil,
   Plus,
   Search,
   Sparkles,
@@ -20,6 +21,8 @@ import {
   X,
 } from "lucide-react";
 import { usePersona } from "@/components/persona/PersonaProvider";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { apiFetch } from "@/lib/http/api-client";
 import { getVNDateString, toVNDateParts } from "@/lib/scheduler/timezone";
 import { extractCommunityServicePointsFromItems } from "@/lib/graduation/readiness";
@@ -39,6 +42,17 @@ interface ActivitiesWorkspaceProps {
   pvcdMilestone?: GraduationMilestoneDTO | null;
   onOpenRoadmap?: () => void;
   onRefreshSubjects: () => Promise<void>;
+  onAddItemOptimistic?: (
+    subjectId: string,
+    item: SubjectItemDTO,
+    fallbackSubject?: SubjectDTO
+  ) => void;
+  onPatchItemLocal?: (
+    subjectId: string,
+    itemId: string,
+    patch: Partial<SubjectItemDTO>
+  ) => void;
+  onDeleteItemOptimistic?: (subjectId: string, itemId: string) => Promise<void>;
   onAskAiPrompt: (prompt: string) => void;
   onOpenLightbox: (payload: LightboxPhotoPayload) => void;
   onNotifyToast: (msg: string) => void;
@@ -50,6 +64,9 @@ export function ActivitiesWorkspace({
   pvcdMilestone,
   onOpenRoadmap,
   onRefreshSubjects,
+  onAddItemOptimistic,
+  onPatchItemLocal,
+  onDeleteItemOptimistic,
   onAskAiPrompt,
   onOpenLightbox,
   onNotifyToast,
@@ -59,14 +76,41 @@ export function ActivitiesWorkspace({
   const [filterMode, setFilterMode] = useState<"all" | "with_photo" | "missing_photo">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Modal Thêm hoạt động / Minh chứng check-in ĐRL
+  // Modal Thêm / Sửa hoạt động & Minh chứng ĐRL
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<SubjectItemDTO | null>(null);
   const [actTitle, setActTitle] = useState("");
-  const [actPoints, setActPoints] = useState("+5 ĐRL");
+  const [actPoints, setActPoints] = useState("5");
   const [actNote, setActNote] = useState("");
   const [actFile, setActFile] = useState<File | null>(null);
   const [actPreviewUrl, setActPreviewUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Confirm Dialog & per-item deleting guard
+  const [pendingDeleteItem, setPendingDeleteItem] =
+    useState<SubjectItemDTO | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+
+  useEscapeKey(modalOpen && !saving, () => setModalOpen(false));
+
+  const parseDrlNumericInput = (raw: string | null | undefined): string => {
+    if (!raw) return "5";
+    const m = raw.match(/\d+(?:[.,]\d+)?/);
+    return m ? m[0].replace(",", ".") : "5";
+  };
+
+  const formatScoreValueForSave = (raw: string): string | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (persona.modules.showDrlScore) {
+      const num = Number(trimmed.replace(",", "."));
+      if (Number.isFinite(num) && num >= 0) {
+        return `+${num} ĐRL`;
+      }
+    }
+    return trimmed;
+  };
 
   useEffect(() => {
     setTodayVN(getVNDateString(Date.now()));
@@ -138,11 +182,32 @@ export function ActivitiesWorkspace({
   }, [items, filterMode, searchQuery]);
 
   const openAddModal = (prefill?: { title?: string; points?: string; note?: string }) => {
+    setEditingItem(null);
     setActTitle(prefill?.title ?? "");
-    setActPoints(prefill?.points ?? persona.activities.defaultPointsValue);
+    setActPoints(
+      persona.modules.showDrlScore
+        ? parseDrlNumericInput(prefill?.points ?? persona.activities.defaultPointsValue)
+        : prefill?.points ?? persona.activities.defaultPointsValue
+    );
     setActNote(prefill?.note ?? "");
     setActFile(null);
     setActPreviewUrl(null);
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (item: SubjectItemDTO) => {
+    setEditingItem(item);
+    setActTitle(item.title);
+    setActPoints(
+      persona.modules.showDrlScore
+        ? parseDrlNumericInput(item.scoreValue)
+        : item.scoreValue ?? ""
+    );
+    setActNote(item.note ?? item.aiSummary ?? "");
+    setActFile(null);
+    setActPreviewUrl(item.imagePath ?? null);
+    setFormError(null);
     setModalOpen(true);
   };
 
@@ -157,9 +222,21 @@ export function ActivitiesWorkspace({
     setActPreviewUrl(URL.createObjectURL(f));
   };
 
-  const ensureDrlSubjectId = async (): Promise<string> => {
-    if (drlSubject?.id) return drlSubject.id;
-    const data = await apiFetch<{ subject?: { id?: string } }>("/api/subjects", {
+  const ensureDrlSubject = async (): Promise<{
+    id: string;
+    createdSubject?: SubjectDTO;
+  }> => {
+    if (drlSubject?.id) return { id: drlSubject.id };
+    const data = await apiFetch<{
+      subject?: {
+        id?: string;
+        name?: string;
+        color?: string;
+        semester?: string;
+        notes?: string | null;
+        createdAt?: number | string;
+      };
+    }>("/api/subjects", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -172,61 +249,147 @@ export function ActivitiesWorkspace({
     if (!data.subject?.id) {
       throw new Error("Không thể khởi tạo kho Hoạt động.");
     }
-    return String(data.subject.id);
+    const createdSubject: SubjectDTO = {
+      id: String(data.subject.id),
+      name: data.subject.name || "Hoạt động & Điểm rèn luyện",
+      code: null,
+      lecturer: null,
+      room: null,
+      credits: 3,
+      semester: data.subject.semester || "HK1 2026-2027",
+      status: "active",
+      finalScore10: null,
+      categoryGroup: "major",
+      color: data.subject.color || "#7c3aed",
+      notes: data.subject.notes ?? null,
+      isPublic: false,
+      createdAt:
+        typeof data.subject.createdAt === "number"
+          ? data.subject.createdAt
+          : Date.now(),
+      counts: { total: 0, bonusPoints: 0, photos: 0 },
+      items: [],
+    };
+    return { id: createdSubject.id, createdSubject };
   };
 
   const handleSaveActivity = async (e: FormEvent) => {
     e.preventDefault();
-    if (!actFile && !actTitle.trim()) return;
+    if (!actFile && !actTitle.trim()) {
+      setFormError("Vui lòng nhập tên sự kiện/hoạt động hoặc chọn ảnh minh chứng.");
+      return;
+    }
+    setFormError(null);
+    const formattedScore = formatScoreValueForSave(actPoints);
     setSaving(true);
     try {
-      const subjectId = await ensureDrlSubjectId();
+      if (editingItem && !actFile) {
+        const res = await apiFetch<{ item?: SubjectItemDTO }>(
+          `/api/subjects/items/${editingItem.id}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: actTitle.trim(),
+              scoreValue: formattedScore,
+              note: actNote.trim() || null,
+            }),
+            fallbackErrorMessage: "Không thể cập nhật hoạt động.",
+          }
+        );
+        if (onPatchItemLocal && drlSubject?.id) {
+          onPatchItemLocal(drlSubject.id, editingItem.id, {
+            title: res.item?.title ?? actTitle.trim(),
+            scoreValue: res.item?.scoreValue ?? formattedScore,
+            note: res.item?.note ?? (actNote.trim() || null),
+            aiSummary: res.item?.aiSummary ?? (actNote.trim() || actTitle.trim()),
+          });
+        } else {
+          await onRefreshSubjects();
+        }
+        setModalOpen(false);
+        setEditingItem(null);
+        onNotifyToast("Đã cập nhật hoạt động thành công!");
+        return;
+      }
 
+      const { id: subjectId, createdSubject } = await ensureDrlSubject();
+
+      let savedItem: SubjectItemDTO | null = null;
       if (actFile) {
         const fd = new FormData();
         fd.append("file", actFile);
         fd.append("subjectId", subjectId);
         fd.append("category", "bonus_point");
         if (actTitle.trim()) fd.append("title", actTitle.trim());
-        if (actPoints.trim()) fd.append("scoreValue", actPoints.trim());
+        if (formattedScore) fd.append("scoreValue", formattedScore);
         if (actNote.trim()) fd.append("note", actNote.trim());
-        await apiFetch("/api/subjects/items", { method: "POST", body: fd });
+        const res = await apiFetch<{ item?: SubjectItemDTO }>(
+          "/api/subjects/items",
+          { method: "POST", body: fd }
+        );
+        savedItem = res.item ?? null;
       } else {
-        await apiFetch("/api/subjects/items", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            subjectId,
-            category: "bonus_point",
-            title: actTitle.trim(),
-            scoreValue: actPoints.trim() || null,
-            note: actNote.trim() || null,
-            tags: ["drl", "hoat-dong"],
-          }),
-        });
+        const res = await apiFetch<{ item?: SubjectItemDTO }>(
+          "/api/subjects/items",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              subjectId,
+              category: "bonus_point",
+              title: actTitle.trim(),
+              scoreValue: formattedScore,
+              note: actNote.trim() || null,
+              tags: ["drl", "hoat-dong"],
+            }),
+          }
+        );
+        savedItem = res.item ?? null;
       }
 
-      await onRefreshSubjects();
+      if (savedItem && onAddItemOptimistic) {
+        onAddItemOptimistic(subjectId, savedItem, createdSubject);
+      } else {
+        await onRefreshSubjects();
+      }
       setModalOpen(false);
+      setEditingItem(null);
       onNotifyToast(persona.activities.savedToast);
     } catch (err) {
-      onNotifyToast(err instanceof Error ? err.message : "Lỗi khi lưu hoạt động.");
+      const msg = err instanceof Error ? err.message : "Lỗi khi lưu hoạt động.";
+      setFormError(msg);
+      onNotifyToast(msg);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDeleteItem = async (item: SubjectItemDTO) => {
+  const confirmDeleteItem = async () => {
+    const item = pendingDeleteItem;
+    if (!item || deletingIds.has(item.id)) return;
+    setPendingDeleteItem(null);
+    setDeletingIds((prev) => new Set(prev).add(item.id));
     try {
-      await apiFetch(`/api/subjects/items/${item.id}`, {
-        method: "DELETE",
-      });
-      await onRefreshSubjects();
-      onNotifyToast(`Đã xóa hoạt động "${item.title}".`);
+      if (onDeleteItemOptimistic && drlSubject?.id) {
+        await onDeleteItemOptimistic(drlSubject.id, item.id);
+      } else {
+        await apiFetch(`/api/subjects/items/${item.id}`, {
+          method: "DELETE",
+        });
+        await onRefreshSubjects();
+        onNotifyToast(`Đã xóa hoạt động "${item.title}".`);
+      }
     } catch (err) {
       onNotifyToast(
         err instanceof Error ? err.message : "Không thể xóa hoạt động."
       );
+    } finally {
+      setDeletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
     }
   };
 
@@ -332,24 +495,53 @@ export function ActivitiesWorkspace({
             </div>
           </div>
 
-          {/* Progress Bar with 80 & 90 markers */}
-          <div className="relative mt-3.5">
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+          {/* Progress Bar with TRUE proportional 70 / 80 / 90 markers */}
+          <div className="mt-3.5">
+            <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-violet-600 via-indigo-500 to-emerald-500 transition-all duration-300"
-                style={{ width: `${drlSummary.totalScore}%` }}
+                style={{ width: `${Math.min(100, Math.max(0, drlSummary.totalScore))}%` }}
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 bottom-0 w-px bg-slate-400/70 dark:bg-slate-500/80"
+                style={{ left: "70%" }}
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 bottom-0 w-[1.5px] bg-emerald-500/90"
+                style={{ left: "80%" }}
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 bottom-0 w-[1.5px] bg-violet-500/90"
+                style={{ left: "90%" }}
               />
             </div>
-            <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono text-slate-400">
-              <span>0</span>
-              <span>Nền 70</span>
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                Tốt 80
+            <div className="relative mt-1.5 h-4 font-mono text-[10px] text-slate-400">
+              <span className="absolute left-0">0</span>
+              <span
+                className="absolute -translate-x-1/2 whitespace-nowrap"
+                style={{ left: "70%" }}
+                title="Điểm nền 70"
+              >
+                <span className="hidden sm:inline">Nền </span>70
               </span>
-              <span className="font-semibold text-violet-600 dark:text-violet-400">
-                Xuất sắc 90
+              <span
+                className="absolute -translate-x-1/2 whitespace-nowrap font-semibold text-emerald-600 dark:text-emerald-400"
+                style={{ left: "80%" }}
+                title="Mốc Tốt 80"
+              >
+                <span className="hidden sm:inline">Tốt </span>80
               </span>
-              <span>100</span>
+              <span
+                className="absolute -translate-x-1/2 whitespace-nowrap font-semibold text-violet-600 dark:text-violet-400"
+                style={{ left: "90%" }}
+                title="Mốc Xuất sắc 90"
+              >
+                <span className="hidden sm:inline">XS </span>90
+              </span>
+              <span className="absolute right-0">100</span>
             </div>
           </div>
 
@@ -368,7 +560,11 @@ export function ActivitiesWorkspace({
               )}
             </div>
             <span className="text-[11px] text-slate-400">
-              Mẹo: Dán ảnh Poster hoặc ảnh check-in (`Ctrl+V`) vào Chat AI để tự động lưu & tính ĐRL!
+              Mẹo: Dán ảnh Poster hoặc ảnh check-in (
+              <kbd className="rounded border border-slate-200 bg-slate-100 px-1 py-0.2 font-mono text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                Ctrl+V
+              </kbd>
+              ) vào Chat AI để tự động lưu &amp; tính ĐRL!
             </span>
           </div>
         </section>
@@ -383,7 +579,7 @@ export function ActivitiesWorkspace({
             </h3>
             <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
               <BellRing className="h-3 w-3 text-emerald-500" />
-              Worker tự nhắc trước 30 phút
+              Tự động nhắc trước 30 phút
             </span>
           </div>
 
@@ -561,14 +757,31 @@ export function ActivitiesWorkspace({
                             </span>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteItem(item)}
-                          title="Xóa hoạt động này"
-                          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(item)}
+                            title="Chỉnh sửa hoạt động"
+                            aria-label={`Chỉnh sửa hoạt động ${item.title}`}
+                            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingIds.has(item.id)}
+                            onClick={() => setPendingDeleteItem(item)}
+                            title="Xóa hoạt động này"
+                            aria-label={`Xóa hoạt động ${item.title}`}
+                            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {deletingIds.has(item.id) ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-500" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
                       </div>
 
                       <h4 className="mt-1.5 text-sm font-bold text-slate-900 dark:text-white">
@@ -610,66 +823,110 @@ export function ActivitiesWorkspace({
         </section>
       </div>
 
-      {/* Modal Thêm Hoạt động / Minh chứng ĐRL */}
+      {/* Modal Thêm / Sửa Hoạt động & Minh chứng ĐRL */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+        <div
+          onClick={() => {
+            if (!saving) setModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+        >
           <form
             onSubmit={handleSaveActivity}
+            onClick={(e) => e.stopPropagation()}
+            noValidate
             className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
           >
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
               <h3 className="text-sm font-bold">
-                Lưu Hoạt động & Minh chứng ĐRL
+                {editingItem
+                  ? "Chỉnh sửa Hoạt động & Minh chứng"
+                  : "Lưu Hoạt động & Minh chứng"}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                aria-label="Đóng hộp thoại hoạt động"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="space-y-3 p-5 text-xs">
+              {formError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
+                  {formError}
+                </div>
+              )}
+
               <label className="block space-y-1">
                 <span className="font-semibold">Tên sự kiện / Hoạt động *</span>
                 <input
                   type="text"
                   required={!actFile}
                   value={actTitle}
-                  onChange={(e) => setActTitle(e.target.value)}
-                  placeholder="VD: Hội thảo AI Ứng dụng LHU / Hiến máu tình nguyện"
+                  onChange={(e) => {
+                    setActTitle(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="VD: Hội thảo AI Ứng dụng / Hiến máu tình nguyện"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-violet-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                 />
               </label>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
-                  <span className="font-semibold">Điểm Rèn Luyện</span>
-                  <input
-                    type="text"
-                    value={actPoints}
-                    onChange={(e) => setActPoints(e.target.value)}
-                    placeholder="VD: +5 ĐRL"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
-                  />
+                  <span className="font-semibold">
+                    {persona.modules.showDrlScore
+                      ? "Điểm Rèn Luyện"
+                      : persona.activities.pointsFieldLabel}
+                  </span>
+                  {persona.modules.showDrlScore ? (
+                    <div className="flex items-center rounded-xl border border-slate-200 bg-white px-2.5 dark:border-slate-700 dark:bg-slate-950">
+                      <span className="font-mono text-xs font-bold text-slate-400">+</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={30}
+                        step={1}
+                        aria-label="Số điểm rèn luyện cộng thêm"
+                        value={actPoints}
+                        onChange={(e) => setActPoints(e.target.value)}
+                        className="w-full bg-transparent px-1.5 py-2 font-mono text-xs focus:outline-none"
+                      />
+                      <span className="shrink-0 font-mono text-[11px] font-semibold text-slate-400">
+                        ĐRL
+                      </span>
+                    </div>
+                  ) : (
+                    <input
+                      type="text"
+                      value={actPoints}
+                      onChange={(e) => setActPoints(e.target.value)}
+                      placeholder={persona.activities.defaultPointsValue}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+                    />
+                  )}
                 </label>
 
-                <label className="block space-y-1">
-                  <span className="font-semibold">Ảnh check-in / Chứng nhận</span>
-                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-violet-300 bg-violet-50/70 px-3 py-2 font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300">
-                    <ImageIcon className="h-3.5 w-3.5" />
-                    <span className="truncate">
-                      {actFile ? actFile.name : "Chọn ảnh"}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handlePickFile}
-                      className="hidden"
-                    />
-                  </label>
-                </label>
+                {!editingItem && (
+                  <div className="block space-y-1">
+                    <span className="block font-semibold">Ảnh check-in / Chứng nhận</span>
+                    <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-violet-300 bg-violet-50/70 px-3 py-2 font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300">
+                      <ImageIcon className="h-3.5 w-3.5" />
+                      <span className="truncate">
+                        {actFile ? actFile.name : "Chọn ảnh"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handlePickFile}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
 
               {actPreviewUrl && (
@@ -705,16 +962,29 @@ export function ActivitiesWorkspace({
               </button>
               <button
                 type="submit"
-                disabled={saving || (!actFile && !actTitle.trim())}
+                disabled={saving}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
               >
                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Lưu hoạt động
+                {editingItem ? "Lưu thay đổi" : "Lưu hoạt động"}
               </button>
             </div>
           </form>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteItem)}
+        title="Xóa hoạt động & minh chứng?"
+        description={
+          pendingDeleteItem
+            ? `Bạn có chắc muốn xóa "${pendingDeleteItem.title}"? Điểm rèn luyện ước tính sẽ được cập nhật lại.`
+            : ""
+        }
+        confirmLabel="Xóa hoạt động"
+        onConfirm={confirmDeleteItem}
+        onCancel={() => setPendingDeleteItem(null)}
+      />
     </div>
   );
 }

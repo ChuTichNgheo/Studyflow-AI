@@ -86,6 +86,7 @@ export interface PersonaDefinition {
     welcomeHeadline: string;
     welcomeSubtext: string;
     inputPlaceholder: string;
+    attachImageTooltip: string;
     quickPrompts: readonly string[];
     aiSystemPersonaBlock: string;
     scheduleUpdatedToast: string;
@@ -347,6 +348,8 @@ export const PERSONA_REGISTRY: Record<PersonaId, PersonaDefinition> = {
         "Nói mục tiêu ôn thi/đồ án, gửi ảnh bảng/điểm cộng/poster sự kiện — mình tự rã việc và xếp vào giờ trống 0% trùng TKB.",
       inputPlaceholder:
         "Nhập mục tiêu học, báo bận đột xuất, hoặc dán ảnh bảng/đề bài/poster...",
+      attachImageTooltip:
+        "Đính kèm ảnh điểm cộng / bài trên bảng để AI tự lưu vào đúng môn",
       quickPrompts: [
         "2 tuần nữa mình thuyết trình đồ án Nhập môn ngành, lập lịch giúp mình",
         "Lấy ảnh điểm cộng môn Toán rời rạc cho thầy xem",
@@ -474,6 +477,8 @@ export const PERSONA_REGISTRY: Record<PersonaId, PersonaDefinition> = {
         "Giao kế hoạch soạn giáo án, chấm bài hoặc chuẩn bị hội thảo NCKH — hệ thống tự xếp vào khung giờ trống quanh lịch giảng.",
       inputPlaceholder:
         "Nhập kế hoạch soạn bài, họp hội đồng, hoặc tải ảnh lịch giảng/tài liệu...",
+      attachImageTooltip:
+        "Đính kèm ảnh học liệu / biên bản để AI tự lưu vào đúng lớp học phần",
       quickPrompts: [
         "Tuần sau mình cần hoàn thành bài giảng và đề thi môn Cấu trúc dữ liệu, xếp lịch giúp mình",
         "Chiều thứ 5 từ 14:00 đến 17:00 mình bận họp hội đồng khoa",
@@ -600,6 +605,8 @@ export const PERSONA_REGISTRY: Record<PersonaId, PersonaDefinition> = {
         "Nói deadline dự án hoặc cuộc họp phát sinh — hệ thống tự rã đầu việc và xếp vào khung Deep Work trống, không đè lịch họp.",
       inputPlaceholder:
         "Nhập deadline dự án, báo lịch họp đột xuất, hoặc tải ảnh brief/tài liệu...",
+      attachImageTooltip:
+        "Đính kèm ảnh brief / tài liệu để AI tự lưu vào đúng dự án",
       quickPrompts: [
         "Thứ 6 tuần sau mình phải bàn giao proposal cho khách hàng, rã việc và xếp lịch giúp mình",
         "Chiều mai từ 14:00 đến 16:30 mình bận họp review với đối tác",
@@ -727,6 +734,8 @@ export const PERSONA_REGISTRY: Record<PersonaId, PersonaDefinition> = {
         "Nhập mục tiêu Sprint hoặc sự cố phát sinh — hệ thống tự chia nhỏ task, xếp lịch thực thi 0% trùng họp định kỳ và cảnh báo quá tải sớm.",
       inputPlaceholder:
         "Nhập mục tiêu Sprint, lịch họp đột xuất, hoặc tải ảnh whiteboard/spec...",
+      attachImageTooltip:
+        "Đính kèm ảnh whiteboard / spec để AI tự lưu vào đúng dự án / Sprint",
       quickPrompts: [
         "Còn 10 ngày nữa là Demo Sprint 4, chia việc và xếp lịch thực thi giúp nhóm",
         "Sáng thứ 4 từ 09:00 đến 11:00 cả nhóm họp Sprint Review",

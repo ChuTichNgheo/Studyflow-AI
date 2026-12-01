@@ -16,6 +16,8 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { TimeSelect24h } from "@/components/ui/TimeSelect24h";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { apiFetch } from "@/lib/http/api-client";
 import { getVNDateString } from "@/lib/scheduler/timezone";
 
@@ -137,13 +139,15 @@ export function PanicRescheduleDialog({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RescheduleApiResponse | null>(null);
 
-  if (!open) return null;
-
   const handleClose = () => {
     setResult(null);
     setError(null);
     onClose();
   };
+
+  useEscapeKey(open && !loading, handleClose);
+
+  if (!open) return null;
 
   const handleRun = async () => {
     setLoading(true);
@@ -259,23 +263,23 @@ export function PanicRescheduleDialog({
                   </label>
                   <label className="space-y-1 text-xs">
                     <span className="font-semibold text-slate-600 dark:text-slate-300">
-                      Từ giờ
+                      Từ giờ (24h)
                     </span>
-                    <input
-                      type="time"
+                    <TimeSelect24h
                       value={customStart}
-                      onChange={(e) => setCustomStart(e.target.value)}
+                      onChange={setCustomStart}
+                      ariaLabel="Từ giờ (24h)"
                       className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
                     />
                   </label>
                   <label className="space-y-1 text-xs">
                     <span className="font-semibold text-slate-600 dark:text-slate-300">
-                      Đến giờ
+                      Đến giờ (24h)
                     </span>
-                    <input
-                      type="time"
+                    <TimeSelect24h
                       value={customEnd}
-                      onChange={(e) => setCustomEnd(e.target.value)}
+                      onChange={setCustomEnd}
+                      ariaLabel="Đến giờ (24h)"
                       className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
                     />
                   </label>
@@ -466,7 +470,7 @@ export function PanicRescheduleDialog({
                 )}
                 {loading
                   ? "Đang tính lại khung giờ trống..."
-                  : "Chạy Auto-Reschedule ngay"}
+                  : "Điều phối lại lịch ngay"}
               </button>
             </>
           ) : (

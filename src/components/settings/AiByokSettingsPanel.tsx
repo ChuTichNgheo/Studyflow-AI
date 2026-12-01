@@ -10,6 +10,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { apiFetch } from "@/lib/http/api-client";
 
 interface QuotaSnapshot {
@@ -77,11 +78,11 @@ function QuotaProgressBar({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between text-xs">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
         <span className="font-semibold text-slate-700 dark:text-slate-200">
           {label}
         </span>
-        <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
+        <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
           {snapshot.used} / {snapshot.limit} (còn {snapshot.remaining})
         </span>
       </div>
@@ -113,11 +114,11 @@ function StorageQuotaProgressBar({ snapshot }: { snapshot: QuotaSnapshot }) {
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between text-xs">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
         <span className="font-semibold text-slate-700 dark:text-slate-200">
           Dung lượng lưu trữ (Cloudflare R2)
         </span>
-        <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
+        <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
           {formatStorageKb(snapshot.used)} / {formatStorageKb(snapshot.limit)}{" "}
           (còn {formatStorageKb(snapshot.remaining)})
         </span>
@@ -146,6 +147,7 @@ export function AiByokSettingsPanel() {
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [labelInput, setLabelInput] = useState("");
   const [verifyBeforeSave, setVerifyBeforeSave] = useState(true);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -405,10 +407,14 @@ export function AiByokSettingsPanel() {
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => void handleDeleteKey()}
+                onClick={() => setConfirmDeleteOpen(true)}
                 className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
               >
-                <Trash2 className="h-3 w-3" />
+                {saving ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3 w-3" />
+                )}
                 Xóa
               </button>
             </div>
@@ -462,6 +468,19 @@ export function AiByokSettingsPanel() {
           </div>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Xóa khóa Google Gemini cá nhân?"
+        description="Khóa BYOK sẽ bị xóa khỏi hệ thống và tài khoản sẽ chuyển về hạn mức AI mặc định."
+        confirmLabel="Xóa khóa"
+        loading={saving}
+        onConfirm={async () => {
+          setConfirmDeleteOpen(false);
+          await handleDeleteKey();
+        }}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
     </div>
   );
 }

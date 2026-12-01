@@ -13,6 +13,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { buildPublicCvUrl, generateQrSvg } from "@/lib/cv/qr";
 import { apiFetch } from "@/lib/http/api-client";
 import type { PublicProfileOwnerDTO } from "@/types/studyflow";
@@ -194,6 +195,8 @@ export function PortfolioModal({
       active = false;
     };
   }, [open]);
+
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 

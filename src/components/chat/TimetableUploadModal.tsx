@@ -10,6 +10,7 @@ import {
   UploadCloud,
   X,
 } from "lucide-react";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { apiFetch } from "@/lib/http/api-client";
 import { DAY_LABELS_FULL, type OcrBlockDraft } from "@/types/studyflow";
 
@@ -35,6 +36,8 @@ export function TimetableUploadModal({
   const [replaceExistingOcr, setReplaceExistingOcr] = useState(true);
   const [autoRescheduleConflicts, setAutoRescheduleConflicts] = useState(true);
   const [autoSyncSubjects, setAutoSyncSubjects] = useState(true);
+
+  useEscapeKey(open && !parsing && !saving, onClose);
 
   if (!open) return null;
 
@@ -164,16 +167,17 @@ export function TimetableUploadModal({
             </div>
             <div>
               <h2 className="text-base font-bold">
-                Đọc ảnh Thời khóa biểu (Multimodal AI)
+                Quét ảnh Thời khóa biểu bằng AI
               </h2>
               <p className="text-xs text-slate-500">
-                Tải ảnh chụp TKB trường — AI trích xuất tự động để thuật toán né 100% giờ học cố định.
+                Tải ảnh chụp TKB trường — AI tự động trích xuất để né 100% giờ học cố định.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng hộp thoại quét ảnh thời khóa biểu"
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
@@ -189,7 +193,7 @@ export function TimetableUploadModal({
                 {file ? file.name : "Chọn hoặc kéo ảnh TKB vào đây"}
               </span>
               <span className="mt-1 text-xs text-slate-500">
-                Hỗ trợ PNG, JPG, WEBP (tối đa 5MB — tự nén WebP ≤ 400KB)
+                Hỗ trợ PNG, JPG, WEBP (tối đa 5MB · tự động tối ưu dung lượng)
               </span>
               <input
                 type="file"

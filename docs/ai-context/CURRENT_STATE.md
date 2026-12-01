@@ -7,7 +7,7 @@
 - **Bản v1.0 (Đồ án LHU):** Đã khóa an toàn tại git tag **`v1.0-lhu-baseline`** (commit `92a8e34`, Phase 1–8D, 25/25 test).
 - **Nhánh đang làm việc:** **`v2/cloud-saas`** — **ĐÃ HOÀN TẤT TOÀN BỘ LỘ TRÌNH 10 PHIÊN (Phiên 0–10)**, sẵn sàng triển khai Production lên Vercel.
 - **Stack v2 đã kiểm chứng thật:** **Supabase Postgres** (17 bảng + RLS/`REVOKE`/`btree_gist`) + **Supabase Auth** (`@supabase/ssr`) + **Cloudflare R2** (Live S3 client + Zero-IDOR Proxy) + **Vercel** (App + HTTPS Cron `vercel.json`) + **Resend** (Email Digest Fallback) + **GitHub Actions CI** + **Playwright E2E**.
-- **Cổng chất lượng cuối cùng:** `eslint` **0 lỗi / 0 cảnh báo**, `tsc --noEmit` **0 lỗi**, **116/116 Vitest PASS** (30/30 files, gồm live Supabase Postgres + R2 + Static Guardrails), **25/25 AI Eval dry-run + 3/3 live Gemini 3.x smoke PASS (100%)**, **8/8 Playwright E2E PASS** trên production build, `next build` xanh **44 routes + Middleware**, Full `saas-audit` **PASS 7/7**.
+- **Cổng chất lượng cuối cùng:** `eslint` **0 lỗi / 0 cảnh báo**, `tsc --noEmit` **0 lỗi**, **119/119 Vitest PASS** (30/30 files, gồm live Supabase Postgres + R2 + Auth Fast-Path + Forgot Password + Static Guardrails), **25/25 AI Eval dry-run + 3/3 live Gemini 3.x smoke PASS (100%)**, **8/8 Playwright E2E PASS** trên production build, `next build` xanh **47 routes + Middleware**, Full `saas-audit` **PASS**.
 
 ## 2. Các mốc đã hoàn tất (10/10 Phiên v2)
 - [x] **v1.0 (Phase 1–8D + Report):** MVP Scheduler 0% trùng, AI Tools/OCR/Voice, Subject Vault/Cram/Grades/Focus, Lịch 30 ngày/What-If/ĐRL, Lộ trình 4 năm & Hồ sơ LHU (`v1.0-lhu-baseline`).
@@ -22,14 +22,17 @@
 - [x] **v2 Phiên 8 (Public CV `/p/[slug]` Verified Proof & QR PDF A4):** `pin.ts` (scrypt + `timingSafeEqual` + signed `HttpOnly` cookie), `qr.ts` (`qrcode` SVG), PIN rate-limit (5 sai/15p/IP), `public-profiles.repository.ts`, `public-portfolio.service.ts` (Strict Allowlist `PublicPortfolioDTO`), SSR `/p/[slug]` + Dynamic OG + 3 themes, `PublicCvStudioModal` + QR PDF A4, 89/89 Vitest.
 - [x] **v2 Phiên 9 (Cloud Cron Worker & Resend Email Digest):** `src/lib/cron/auth.ts` (`CRON_SECRET` + `timingSafeEqual`), đa múi giờ IANA, `src/lib/email/{resend,templates}.ts`, `notification-dispatcher.service.ts` (Atomic `ON CONFLICT DO NOTHING` + Push → Resend → In-App fallback), `cron-notifications.service.ts`, 3 routes `/api/cron/*`, `vercel.json`, 104/104 Vitest.
 - [x] **v2 Phiên 10 (Admin Telemetry `/admin`, AI Evals, CI & Playwright E2E):** `requireAdminContext()` + optional `ADMIN_BOOTSTRAP_EMAILS`, `admin-telemetry.{repository,service}.ts` (0 PII), `GET /api/admin/telemetry`, `/admin` Dashboard, 25-case AI Eval Suite (`tests/evals/`), `eslint.config.mjs` (0 warn/err), `saas-guardrails.contract.test.ts`, `.github/workflows/ci.yml` (kèm Postgres 16 integration), Playwright E2E (`8/8 PASS`), **116/116 Vitest PASS**.
-- [x] **v2 UX/UI 2026 & WorkAgent Live (`workagent-delta.vercel.app`):** Rebrand **WorkAgent** + icon mới, chuẩn hóa copy, `vercel.json` khớp Vercel Hobby, thu gọn AI Chat (`Ctrl+J`), hợp nhất Cài đặt 5 tab, vá chồng lớp `z-index` Header/Lịch, thêm Đăng nhập & Đăng ký **Email + Mật khẩu** (`/api/auth/{login,signup}` + `LoginCard`), vá xung đột `users_email_uq` khi tạo lại user cùng email trong `bootstrap.ts`, `saas-audit` PASS, `eslint` 0/0, `tsc` 0, `next build` xanh (46 routes), 118/118 Vitest.
+- [x] **v2 UX/UI 2026 & WorkAgent Live (`workagent-delta.vercel.app`):** Rebrand **WorkAgent**, `vercel.json` Hobby, thu gọn AI Chat (`Ctrl+J`), Cài đặt 5 tab, vá `z-index`, Đăng nhập/Đăng ký Email + Mật khẩu, vá `users_email_uq` trong `bootstrap.ts`.
+- [x] **v2 QA Batch 1 (Speed, Safety & Isolation):** Auth 1-query fast-path, nhúng snapshot vào `POST /api/chat`, `ConfirmDialog` + loading guard cho mọi nút xóa, Optimistic UI CRUD/Lịch, cô lập Workspace & Persona copy.
+- [x] **v2 QA Batch 2 (Core UX & Responsive):** Tạo lịch trực tiếp trên lưới (`+ Thêm lịch`/click ô giờ/xóa nhanh khối cố định), Sửa Môn học & ĐRL (nhập số), sửa tỷ lệ thanh ĐRL 70/80/90, sửa đè chữ `AI & BYOK` & cắt placeholder Chat, `useEscapeKey` mọi modal, nhãn cột `/admin`, Mobile mặc định view `Ngày` & hiện lại nút `Ảnh TKB`.
+- [x] **v2 QA Batch 3 (Product Polish & 24h):** Thêm `"Quên mật khẩu?"` (`/api/auth/forgot-password`), `TimeSelect24h` bỏ AM/PM toàn app, dọn nút thu gọn Chat trùng, bỏ jargon & backtick thô, thêm `Xem trước` Public CV & ẩn QR khi Riêng tư (119/119 Vitest, `saas-audit` PASS, 47 routes).
 
 ## 3. Luật kỹ thuật sống còn (Bắt buộc nhớ)
 1. **Gemini 3.x:** Giữ 2-phase `maxSteps: 1` trong `/api/chat` (`ADR-002`); không hardcode model; không dùng `gemini-2.5-*`.
 2. **Zero-IDOR, Admin Guard, PII Firewall, Cron & R2:** Server Auth chỉ dùng `supabase.auth.getUser()`; cấm raw `db.*` trong route handler; `/api/admin/**` bắt buộc `requireAdminContext()`; `/p/[slug]` chỉ đọc qua `public-portfolio.service.ts` + SQL loại `private`; `/api/cron/*` bắt buộc `requireCronAuth()` + `ON CONFLICT DO NOTHING`.
 3. **Windows / PowerShell 5.1:** Dùng `npm.cmd`/`npx.cmd` + `$LASTEXITCODE`; không `--turbopack`; build kiểm chứng dùng `$env:NEXT_DIST_DIR='.next-verify'` (dọn `.next-verify` & `git checkout -- tsconfig.json` sau build).
 
-## 4. Việc tiếp theo (Cấu hình Domain Production)
-1. Cập nhật `NEXT_PUBLIC_APP_URL=https://workagent-delta.vercel.app` trên Vercel Environment Variables.
-2. Cập nhật Supabase Auth → URL Configuration: Site URL `https://workagent-delta.vercel.app` & Redirect URLs `https://workagent-delta.vercel.app/**` (giữ thêm `http://localhost:3000/**`).
-3. Push đợt dọn gọn mới lên GitHub để Vercel tự redeploy bản mới nhất.
+## 4. Việc tiếp theo
+1. Commit & push trọn bộ Đợt 1–3 lên GitHub để Vercel tự redeploy `https://workagent-delta.vercel.app/` và re-test trực tiếp bằng trình duyệt.
+2. Cấu hình biến môi trường VAPID (`NEXT_PUBLIC_VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`) trên Vercel để kích hoạt Web Push thật.
+3. Đảm bảo `NEXT_PUBLIC_APP_URL=https://workagent-delta.vercel.app` & Supabase Auth Redirect URLs đã khớp domain Production.

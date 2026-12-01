@@ -4,6 +4,7 @@ import {
   workspaces,
   users,
   userPreferences,
+  type User,
   type Workspace,
   type WORKSPACE_PERSONAS,
 } from "@/db/pg/schema";
@@ -124,6 +125,46 @@ export async function findOwnedWorkspaceById(
     .limit(1);
 
   return rows[0] ?? null;
+}
+
+/**
+ * Single-query read-only fast-path loader for `resolveWorkspaceContextForUser`.
+ * Eliminates write transactions & 6+ sequential Postgres roundtrips on already-bootstrapped users
+ * while preserving exact Zero-IDOR ownership semantics.
+ */
+export async function findUserWithWorkspaceForAuth(
+  db: PgExecutor,
+  userId: string,
+  requestedWorkspaceId?: string | null
+): Promise<{ user: User; workspace: Workspace | null } | null> {
+  const joinCondition = requestedWorkspaceId
+    ? and(
+        eq(workspaces.userId, users.id),
+        eq(workspaces.id, requestedWorkspaceId)
+      )
+    : eq(workspaces.userId, users.id);
+
+  const baseQuery = db
+    .select({
+      user: users,
+      workspace: workspaces,
+    })
+    .from(users)
+    .leftJoin(workspaces, joinCondition)
+    .where(eq(users.id, userId));
+
+  const rows = requestedWorkspaceId
+    ? await baseQuery.limit(1)
+    : await baseQuery
+        .orderBy(desc(workspaces.isDefault), asc(workspaces.createdAt))
+        .limit(1);
+
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    user: row.user,
+    workspace: row.workspace ?? null,
+  };
 }
 
 export async function findDefaultWorkspaceForUser(

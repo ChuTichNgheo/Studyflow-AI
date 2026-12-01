@@ -72,7 +72,7 @@ export function WorkspaceSwitcher({
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         disabled={switching}
-        className="inline-flex max-w-[180px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-left text-xs transition hover:bg-[var(--muted)] disabled:opacity-60 sm:max-w-[240px]"
+        className="inline-flex max-w-[180px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-left text-xs transition hover:bg-[var(--muted)] disabled:opacity-60 sm:max-w-[270px] xl:max-w-[310px]"
         title={`Workspace hiện tại: ${activeWorkspace.name} (${activePersona.name})`}
       >
         <span
@@ -107,7 +107,7 @@ export function WorkspaceSwitcher({
               {user.fullName || "Tài khoản cá nhân"}
             </p>
             <p className="truncate text-[11px] text-[var(--muted-foreground)]">
-              {user.email || "Đã xác thực Supabase Auth"}
+              {user.email || "Tài khoản đã đăng nhập"}
             </p>
           </div>
 

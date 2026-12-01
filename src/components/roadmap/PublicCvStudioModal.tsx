@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { usePersona } from "@/components/persona/PersonaProvider";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { buildPublicCvUrl, generateQrSvg } from "@/lib/cv/qr";
 import { apiFetch } from "@/lib/http/api-client";
 import { isDrlSubjectName } from "@/lib/subjects/drl";
@@ -56,19 +57,19 @@ const VISIBILITY_OPTIONS: Array<{
   {
     value: "private",
     label: "Riêng tư",
-    desc: "Tắt link công khai (trả 404)",
+    desc: "Ẩn trang hồ sơ công khai",
     icon: Lock,
   },
   {
     value: "unlisted",
     label: "Không liệt kê",
-    desc: "Ai có link mới xem (noindex)",
+    desc: "Chỉ người có liên kết mới xem được",
     icon: EyeOff,
   },
   {
     value: "public",
-    label: "Công khai (SEO)",
-    desc: "Cho phép SEO & OpenGraph",
+    label: "Công khai",
+    desc: "Hiển thị rộng rãi & xem trước đẹp khi chia sẻ",
     icon: Globe,
   },
 ];
@@ -113,6 +114,8 @@ export function PublicCvStudioModal({
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEscapeKey(open && !saving && !avatarBusy, onClose);
 
   const [profile, setProfile] = useState<PublicProfileOwnerDTO | null>(null);
   const [slug, setSlug] = useState("");
@@ -432,16 +435,17 @@ export function PublicCvStudioModal({
             </div>
             <div>
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                Public CV Verified Proof &amp; Mã QR PDF
+                Hồ sơ CV trực tuyến &amp; Mã QR in PDF
               </h3>
               <p className="text-[11px] text-slate-500">
-                Xuất bản trang `/p/[slug]` an toàn PII Firewall · Tự động gắn mã QR lên bản in PDF A4
+                Chia sẻ minh chứng xác thực an toàn thông tin cá nhân · Tự động gắn mã QR lên bản in PDF A4
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng thiết lập hồ sơ trực tuyến"
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-4 w-4" />
@@ -534,7 +538,7 @@ export function PublicCvStudioModal({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-slate-700 dark:text-slate-200">
-                        Đường dẫn công khai (`/p/[slug]`)
+                        Đường dẫn hồ sơ trực tuyến
                       </span>
                       {profile?.exists && (
                         <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
@@ -578,7 +582,7 @@ export function PublicCvStudioModal({
                         {copied ? "Đã chép" : "Chép"}
                       </button>
 
-                      {profile?.exists && profile.visibility !== "private" && (
+                      {profile?.exists && profile.visibility !== "private" ? (
                         <a
                           href={`/p/${encodeURIComponent(profile.slug)}`}
                           target="_blank"
@@ -586,8 +590,18 @@ export function PublicCvStudioModal({
                           className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 font-bold text-white hover:bg-emerald-700"
                         >
                           <ExternalLink className="h-3.5 w-3.5" />
-                          Mở trang
+                          Xem trước
                         </a>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled
+                          title="Chuyển chế độ hiển thị sang Không liệt kê hoặc Công khai rồi Lưu để xem trước"
+                          className="inline-flex cursor-not-allowed items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 font-semibold text-slate-400 dark:border-slate-800 dark:bg-slate-800/70"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Xem trước
+                        </button>
                       )}
                     </div>
                   </div>
@@ -595,25 +609,40 @@ export function PublicCvStudioModal({
 
                 {/* Live QR Preview Box */}
                 <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-center dark:border-slate-800 dark:bg-slate-950/60">
-                  {qrSvg ? (
-                    <div
-                      className="h-28 w-28 rounded-xl border border-slate-200 bg-white p-2 shadow-2xs [&>svg]:h-full [&>svg]:w-full"
-                      dangerouslySetInnerHTML={{ __html: qrSvg }}
-                    />
+                  {visibility === "private" ? (
+                    <>
+                      <div className="flex h-28 w-28 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white/70 text-slate-400 dark:border-slate-700 dark:bg-slate-900/50">
+                        <Lock className="h-6 w-6" />
+                        <span className="text-[10px] font-semibold">Đang ẩn</span>
+                      </div>
+                      <p className="mt-2 font-bold text-slate-800 dark:text-slate-100">
+                        Mã QR đang tạm khóa
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        Chọn Không liệt kê hoặc Công khai rồi bấm Lưu để kích hoạt mã QR
+                      </p>
+                    </>
                   ) : (
-                    <div className="flex h-28 w-28 items-center justify-center rounded-xl border border-dashed border-slate-300 text-slate-400">
-                      <QrCode className="h-8 w-8" />
-                    </div>
+                    <>
+                      {qrSvg ? (
+                        <div
+                          className="h-28 w-28 rounded-xl border border-slate-200 bg-white p-2 shadow-2xs [&>svg]:h-full [&>svg]:w-full"
+                          dangerouslySetInnerHTML={{ __html: qrSvg }}
+                        />
+                      ) : (
+                        <div className="flex h-28 w-28 items-center justify-center rounded-xl border border-dashed border-slate-300 text-slate-400">
+                          <QrCode className="h-8 w-8" />
+                        </div>
+                      )}
+                      <p className="mt-2 font-bold text-slate-800 dark:text-slate-100">
+                        Mã QR hồ sơ xác thực
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        Tự động gắn lên bản in CV PDF A4
+                      </p>
+                    </>
                   )}
-                  <p className="mt-2 font-bold text-slate-800 dark:text-slate-100">
-                    Mã QR Verified Proof
-                  </p>
-                  <p className="mt-0.5 text-[10px] text-slate-500">
-                    {visibility === "private"
-                      ? "Đổi sang Công khai / Không liệt kê để tự gắn lên PDF A4"
-                      : "Sẵn sàng nhúng tự động vào bản in PDF A4"}
-                  </p>
-                  {qrSvg && (
+                  {visibility !== "private" && qrSvg && (
                     <button
                       type="button"
                       onClick={handleDownloadQrSvg}
@@ -751,7 +780,7 @@ export function PublicCvStudioModal({
 
                 <div className="space-y-2 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
                   <span className="font-bold text-slate-700 dark:text-slate-200">
-                    Các khối số liệu hiển thị (Allowlist)
+                    Các mục hiển thị trên hồ sơ
                   </span>
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     {persona.modules.showGpaTracker && (
@@ -841,7 +870,7 @@ export function PublicCvStudioModal({
                       className="rounded border-slate-300 text-indigo-600"
                     />
                     <KeyRound className="h-3.5 w-3.5 text-indigo-600" />
-                    Bảo vệ hồ sơ bằng mã PIN (scrypt + chặn dò 5 lần/15p)
+                    Bảo vệ hồ sơ bằng mã PIN (tự khóa tạm nếu nhập sai nhiều lần)
                   </label>
                   {pinEnabled && (
                     <input
@@ -966,10 +995,9 @@ export function PublicCvStudioModal({
             /* Tab 2: Verified Proof Curation (Opt-in isPublic) */
             <div className="space-y-5 text-xs">
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
-                <strong>Tường lửa PII (Opt-in 100%):</strong> Chỉ những mục bạn bật{" "}
-                <strong>Công khai</strong> bên dưới mới xuất hiện trên{" "}
-                <code className="font-mono">/p/{slug || "..."}</code>. Email,
-                ghi chú cá nhân, lịch sử chat AI và mã workspace không bao giờ được đưa ra ngoài.
+                <strong>Bảo vệ quyền riêng tư:</strong> Chỉ những mục bạn bật{" "}
+                <strong>Công khai</strong> bên dưới mới xuất hiện trên trang hồ sơ (tự lưu ngay khi bật/tắt). Email,
+                ghi chú cá nhân và lịch sử trò chuyện AI luôn được giữ kín.
               </div>
 
               {/* Subjects / Projects */}

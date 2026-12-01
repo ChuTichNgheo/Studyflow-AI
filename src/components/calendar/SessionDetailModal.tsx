@@ -12,6 +12,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { TimeSelect24h } from "@/components/ui/TimeSelect24h";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { apiFetch } from "@/lib/http/api-client";
 import {
   fromVNDateTime,
@@ -23,6 +26,7 @@ interface SessionDetailModalProps {
   session: SessionDTO | null;
   onClose: () => void;
   onUpdated: (message?: string) => Promise<void>;
+  onDeleteSessionOptimistic?: (session: SessionDTO) => Promise<void>;
   onStartFocus?: (session: SessionDTO) => void;
 }
 
@@ -30,6 +34,7 @@ export function SessionDetailModal({
   session,
   onClose,
   onUpdated,
+  onDeleteSessionOptimistic,
   onStartFocus,
 }: SessionDetailModalProps) {
   const startParts = session ? toVNDateParts(session.startAt) : null;
@@ -41,6 +46,9 @@ export function SessionDetailModal({
   const [endTime, setEndTime] = useState(endParts?.timeStr ?? "20:00");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  useEscapeKey(Boolean(session) && !confirmDeleteOpen && !busy, onClose);
 
   if (!session || !startParts || !endParts) return null;
 
@@ -97,6 +105,12 @@ export function SessionDetailModal({
   };
 
   const handleDelete = async () => {
+    setConfirmDeleteOpen(false);
+    if (onDeleteSessionOptimistic) {
+      onClose();
+      void onDeleteSessionOptimistic(session);
+      return;
+    }
     setBusy(true);
     try {
       await apiFetch(`/api/sessions/${session.id}`, {
@@ -177,16 +191,16 @@ export function SessionDetailModal({
                   onChange={(e) => setDateStr(e.target.value)}
                   className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
                 />
-                <input
-                  type="time"
+                <TimeSelect24h
                   value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
+                  onChange={setStartTime}
+                  ariaLabel="Giờ bắt đầu (24h)"
                   className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
                 />
-                <input
-                  type="time"
+                <TimeSelect24h
                   value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
+                  onChange={setEndTime}
+                  ariaLabel="Giờ kết thúc (24h)"
                   className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
                 />
               </div>
@@ -265,9 +279,10 @@ export function SessionDetailModal({
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleDelete}
+                onClick={() => setConfirmDeleteOpen(true)}
                 title="Xóa phiên học"
-                className="rounded-xl border border-rose-200 p-2 text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/50"
+                aria-label="Xóa phiên học"
+                className="rounded-xl border border-rose-200 p-2 text-rose-600 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-900 dark:hover:bg-rose-950/50"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -275,6 +290,15 @@ export function SessionDetailModal({
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Xóa phiên học?"
+        description={`Bạn có chắc muốn xóa phiên "${session.taskTitle}" khỏi lịch trình?`}
+        confirmLabel="Xóa phiên"
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
     </div>
   );
 }

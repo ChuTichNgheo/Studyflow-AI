@@ -9,10 +9,14 @@ import {
 } from "@/lib/http/errors";
 import { getOrCreateRequestId } from "@/lib/http/response";
 import { getAuthenticatedSupabaseUser } from "@/lib/supabase/server";
-import { findOwnedWorkspaceById } from "@/server/repositories/workspaces.repository";
+import {
+  findOwnedWorkspaceById,
+  findUserWithWorkspaceForAuth,
+} from "@/server/repositories/workspaces.repository";
 import {
   ensureUserAndDefaultWorkspace,
   extractAuthUserProfile,
+  isBootstrapAdminEmail,
   type AuthUserProfile,
 } from "./bootstrap";
 
@@ -76,6 +80,55 @@ export async function resolveWorkspaceContextForUser(
   options?: ResolveWorkspaceOptions
 ): Promise<WorkspaceContext> {
   const requestId = options?.requestId ?? crypto.randomUUID();
+  const requested = options?.requestedWorkspaceId?.trim() || null;
+
+  if (requested && !uuidSchema.safeParse(requested).success) {
+    throw notFoundError("Không tìm thấy không gian làm việc yêu cầu.");
+  }
+
+  const normalizedEmail = authUser.email.toLowerCase();
+  const shouldElevateToAdmin = isBootstrapAdminEmail(normalizedEmail);
+
+  // Fast path: 1 read-only LEFT JOIN (0 write transactions / locks) for active bootstrapped users.
+  const fast = await findUserWithWorkspaceForAuth(db, authUser.id, requested);
+  if (
+    fast &&
+    fast.user.email === normalizedEmail &&
+    (!shouldElevateToAdmin || fast.user.role === "admin")
+  ) {
+    if (fast.user.status !== "active") {
+      throw forbiddenError("Tài khoản hiện không hoạt động.");
+    }
+
+    if (requested) {
+      if (!fast.workspace) {
+        throw notFoundError("Không tìm thấy không gian làm việc yêu cầu.");
+      }
+      return {
+        userId: fast.user.id,
+        workspaceId: fast.workspace.id,
+        role: fast.user.role,
+        persona: fast.workspace.persona,
+        plan: fast.user.plan,
+        timezone: fast.workspace.timezone,
+        requestId,
+      };
+    }
+
+    if (fast.workspace) {
+      return {
+        userId: fast.user.id,
+        workspaceId: fast.workspace.id,
+        role: fast.user.role,
+        persona: fast.workspace.persona,
+        plan: fast.user.plan,
+        timezone: fast.workspace.timezone,
+        requestId,
+      };
+    }
+  }
+
+  // Slow path: first login, email sync, admin bootstrap elevation, or missing default workspace.
   const { user, defaultWorkspace } = await ensureUserAndDefaultWorkspace(
     db,
     authUser
@@ -86,12 +139,8 @@ export async function resolveWorkspaceContextForUser(
   }
 
   let activeWorkspace = defaultWorkspace;
-  const requested = options?.requestedWorkspaceId?.trim();
 
   if (requested) {
-    if (!uuidSchema.safeParse(requested).success) {
-      throw notFoundError("Không tìm thấy không gian làm việc yêu cầu.");
-    }
     const owned = await findOwnedWorkspaceById(db, user.id, requested);
     if (!owned) {
       throw notFoundError("Không tìm thấy không gian làm việc yêu cầu.");

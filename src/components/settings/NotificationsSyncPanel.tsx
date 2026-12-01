@@ -256,8 +256,14 @@ export function NotificationsSyncPanel({
               Thông báo đẩy Web Push
             </h3>
             <p className="text-xs text-[var(--muted-foreground)]">
-              VAPID: {vapidReady ? "Sẵn sàng" : "Chưa cấu hình"} · Thiết bị đã đăng ký:{" "}
-              <strong className="font-mono tabular-nums">{subscribedCount}</strong>
+              {vapidReady ? (
+                <>
+                  Thông báo đẩy sẵn sàng · Thiết bị đã đăng ký:{" "}
+                  <strong className="font-mono tabular-nums">{subscribedCount}</strong>
+                </>
+              ) : (
+                "Thông báo đẩy trình duyệt đang tạm tắt trên máy chủ — nhắc nhở vẫn gửi trong ứng dụng & qua Email."
+              )}
             </p>
           </div>
           {browserSubscribed ? (

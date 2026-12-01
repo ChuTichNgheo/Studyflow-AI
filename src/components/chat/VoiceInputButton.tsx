@@ -109,7 +109,8 @@ export function VoiceInputButton({
       <button
         type="button"
         disabled
-        title="Trình duyệt không hỗ trợ Web Speech API (khuyên dùng Chrome/Edge)"
+        title="Trình duyệt chưa hỗ trợ nhập bằng giọng nói (khuyên dùng Chrome/Edge)"
+        aria-label="Nhập bằng giọng nói không khả dụng"
         className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-400 opacity-60 dark:border-slate-700"
       >
         <MicOff className="h-4 w-4" />
@@ -126,7 +127,12 @@ export function VoiceInputButton({
         title={
           listening
             ? "Đang nghe tiếng Việt... bấm để dừng"
-            : "Nhập bằng giọng nói tiếng Việt (Web Speech API)"
+            : "Nhập liệu bằng giọng nói tiếng Việt"
+        }
+        aria-label={
+          listening
+            ? "Dừng ghi âm giọng nói"
+            : "Nhập liệu bằng giọng nói tiếng Việt"
         }
         className={cn(
           "flex h-9 w-9 items-center justify-center rounded-xl border transition-all",

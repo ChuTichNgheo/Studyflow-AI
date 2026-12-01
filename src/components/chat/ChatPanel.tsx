@@ -25,8 +25,13 @@ import {
 } from "lucide-react";
 import { usePersona } from "@/components/persona/PersonaProvider";
 import type { LightboxPhotoPayload } from "@/components/subjects/SubjectsWorkspace";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ApiClientError, apiFetch } from "@/lib/http/api-client";
-import type { ChatMessageDTO } from "@/types/studyflow";
+import type {
+  ChatMessageDTO,
+  ScheduleSnapshotDTO,
+  SubjectDTO,
+} from "@/types/studyflow";
 import { ToolResultCard } from "./ToolResultCard";
 import { VoiceInputButton } from "./VoiceInputButton";
 
@@ -65,10 +70,15 @@ function renderInlineMarkdown(text: string): ReactNode {
 }
 
 interface ChatPanelProps {
+  workspaceId: string;
+  loadingHistory?: boolean;
   messages: ChatMessageDTO[];
   onMessagesChange: (messages: ChatMessageDTO[]) => void;
+  onScheduleSnapshotReceived?: (snapshot: ScheduleSnapshotDTO) => void;
+  onSubjectsSnapshotReceived?: (subjects: SubjectDTO[]) => void;
   onScheduleMutated: () => Promise<void>;
   onSubjectsMutated: () => Promise<void>;
+  onClearChatOptimistic?: () => Promise<void>;
   onOpenSubject?: (subjectId: string) => void;
   onOpenLightbox?: (payload: LightboxPhotoPayload) => void;
   onCommitWhatIfEvent?: (event: {
@@ -83,10 +93,15 @@ interface ChatPanelProps {
 }
 
 export function ChatPanel({
+  workspaceId,
+  loadingHistory = false,
   messages,
   onMessagesChange,
+  onScheduleSnapshotReceived,
+  onSubjectsSnapshotReceived,
   onScheduleMutated,
   onSubjectsMutated,
+  onClearChatOptimistic,
   onOpenSubject,
   onOpenLightbox,
   onCommitWhatIfEvent,
@@ -101,10 +116,22 @@ export function ChatPanel({
   );
   const [isDragging, setIsDragging] = useState(false);
   const [sending, setSending] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastExternalIdRef = useRef<number>(0);
+  const workspaceIdRef = useRef<string>(workspaceId);
+
+  useEffect(() => {
+    workspaceIdRef.current = workspaceId;
+  }, [workspaceId]);
+
+  const entitySingular = persona.subjects.entitySingular;
+  const entityLower = entitySingular.toLowerCase();
+  const attachButtonTooltip = persona.chat.attachImageTooltip;
+  const defaultImageInstruction = `Lưu ảnh minh chứng này vào đúng ${entityLower} giúp mình`;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -174,7 +201,10 @@ export function ChatPanel({
   const sendMessage = async (textToSend?: string) => {
     const content = (textToSend ?? input).trim();
     const fileToSend = textToSend ? null : attachedFile;
-    if ((!content && !fileToSend) || sending) return;
+    if ((!content && !fileToSend) || sending || loadingHistory) return;
+
+    const requestWorkspaceId = workspaceId;
+    const baseMessages = messages;
 
     setError(null);
     setSending(true);
@@ -187,62 +217,85 @@ export function ChatPanel({
     const optimisticUser: ChatMessageDTO = {
       id: `temp-${Date.now()}`,
       role: "user",
-      content: content || "Lưu ảnh minh chứng này vào đúng môn học giúp mình",
+      content: content || defaultImageInstruction,
       createdAt: Date.now(),
       usedModelId: null,
       attachedImageUrl: previewForOptimistic,
       toolResults: [],
     };
-    onMessagesChange([...messages, optimisticUser]);
+    onMessagesChange([...baseMessages, optimisticUser]);
 
+    let finishedChatRequest = false;
     try {
       let json: {
         userMessage: ChatMessageDTO;
         assistantMessage: ChatMessageDTO;
         scheduleMutated?: boolean;
         subjectsMutated?: boolean;
+        scheduleSnapshot?: ScheduleSnapshotDTO;
+        subjects?: SubjectDTO[];
       };
       if (fileToSend) {
         const formData = new FormData();
         formData.append("file", fileToSend);
-        formData.append(
-          "message",
-          content || "Lưu ảnh minh chứng này vào đúng môn học giúp mình"
-        );
+        formData.append("message", content || defaultImageInstruction);
         json = await apiFetch("/api/chat", {
           method: "POST",
+          headers: { "x-workspace-id": requestWorkspaceId },
           body: formData,
         });
       } else {
         json = await apiFetch("/api/chat", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-workspace-id": requestWorkspaceId,
+          },
           body: JSON.stringify({ message: content }),
         });
       }
 
+      if (workspaceIdRef.current !== requestWorkspaceId) {
+        return;
+      }
+
       onMessagesChange([
-        ...messages,
+        ...baseMessages,
         json.userMessage,
         json.assistantMessage,
       ]);
+      finishedChatRequest = true;
+      // Release chat composer & shimmer immediately before any secondary sync
+      setSending(false);
 
-      if (json.scheduleMutated) {
-        await onScheduleMutated();
+      if (json.scheduleSnapshot && onScheduleSnapshotReceived) {
+        onScheduleSnapshotReceived(json.scheduleSnapshot);
+      } else if (json.scheduleMutated) {
+        void onScheduleMutated().catch(() => {});
       }
-      if (json.subjectsMutated) {
-        await onSubjectsMutated();
+
+      if (json.subjects && onSubjectsSnapshotReceived) {
+        onSubjectsSnapshotReceived(json.subjects);
+      } else if (json.subjectsMutated) {
+        void onSubjectsMutated().catch(() => {});
       }
     } catch (err) {
-      if (err instanceof ApiClientError && err.code === "QUOTA_EXCEEDED") {
-        setError(
-          `${err.message} (Mở nút Cài đặt ⚙ ở góc trên → tab "AI & BYOK" để xem hạn mức hoặc gắn khóa Google Gemini cá nhân.)`
-        );
-      } else {
-        setError(err instanceof Error ? err.message : "Đã có lỗi kết nối AI.");
+      if (workspaceIdRef.current !== requestWorkspaceId) {
+        return;
       }
-      onMessagesChange(messages);
-      if (!textToSend) setInput(content);
+      if (!finishedChatRequest) {
+        if (err instanceof ApiClientError && err.code === "QUOTA_EXCEEDED") {
+          setError(
+            `${err.message} (Mở nút Cài đặt ⚙ ở góc trên → tab "AI & BYOK" để xem hạn mức hoặc gắn khóa Google Gemini cá nhân.)`
+          );
+        } else {
+          setError(
+            err instanceof Error ? err.message : "Đã có lỗi kết nối AI."
+          );
+        }
+        onMessagesChange(baseMessages);
+        if (!textToSend) setInput(content);
+      }
     } finally {
       setSending(false);
     }
@@ -260,10 +313,27 @@ export function ChatPanel({
     }
   };
 
-  const handleClearChat = async () => {
-    if (messages.length === 0 || sending) return;
-    await apiFetch("/api/chat", { method: "DELETE" });
-    onMessagesChange([]);
+  const confirmClearChat = async () => {
+    if (messages.length === 0 || sending || clearing) return;
+    setConfirmClearOpen(false);
+    setClearing(true);
+    try {
+      if (onClearChatOptimistic) {
+        await onClearChatOptimistic();
+      } else {
+        await apiFetch("/api/chat", {
+          method: "DELETE",
+          headers: { "x-workspace-id": workspaceId },
+        });
+        onMessagesChange([]);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Không thể xóa lịch sử hội thoại."
+      );
+    } finally {
+      setClearing(false);
+    }
   };
 
   return (
@@ -283,7 +353,7 @@ export function ChatPanel({
           <div className="rounded-2xl border-2 border-dashed border-[var(--primary)] bg-[var(--card)] px-6 py-4 text-center shadow-xl">
             <Camera className="mx-auto mb-1.5 h-7 w-7 text-[var(--accent-text)]" />
             <p className="text-sm font-bold text-[var(--foreground)]">
-              Thả ảnh vào đây để AI tự lưu vào đúng Môn học!
+              Thả ảnh vào đây để AI tự lưu vào đúng {entitySingular}!
             </p>
           </div>
         </div>
@@ -311,11 +381,17 @@ export function ChatPanel({
           {messages.length > 0 && (
             <button
               type="button"
-              onClick={handleClearChat}
+              disabled={sending || clearing}
+              onClick={() => setConfirmClearOpen(true)}
               title="Xóa lịch sử hội thoại"
-              className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-rose-600"
+              aria-label="Xóa lịch sử hội thoại"
+              className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              {clearing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-500" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
             </button>
           )}
           {onCollapse && (
@@ -334,7 +410,12 @@ export function ChatPanel({
 
       {/* Messages Feed */}
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        {messages.length === 0 ? (
+        {loadingHistory && messages.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 py-10 text-xs text-[var(--muted-foreground)]">
+            <Loader2 className="h-5 w-5 animate-spin text-[var(--accent-text)]" />
+            <span>Đang tải hội thoại của không gian này...</span>
+          </div>
+        ) : messages.length === 0 ? (
           <div className="flex h-full flex-col justify-center space-y-5 py-6">
             <div className="space-y-1.5 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]">
@@ -482,7 +563,7 @@ export function ChatPanel({
                 {attachedFile?.name || "Ảnh đã dán"}
               </p>
               <p className="text-[11px] text-[var(--muted-foreground)]">
-                Gõ tên môn (VD: “Lưu cho môn Toán”) rồi bấm Gửi
+                Gõ tên {entityLower} rồi bấm Gửi
               </p>
             </div>
             <button
@@ -505,35 +586,36 @@ export function ChatPanel({
           />
           <button
             type="button"
-            disabled={sending}
+            disabled={sending || loadingHistory}
             onClick={() => fileInputRef.current?.click()}
-            title="Đính kèm ảnh điểm cộng / bài trên bảng để AI tự lưu vào đúng môn"
+            title={attachButtonTooltip}
+            aria-label={attachButtonTooltip}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] transition hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)]"
           >
             <Camera className="h-4 w-4" />
           </button>
 
           <textarea
-            rows={1}
+            rows={2}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            disabled={sending}
+            disabled={sending || loadingHistory}
             placeholder={
               attachedFile
-                ? `VD: Lưu ảnh này vào ${persona.subjects.entitySingular.toLowerCase()}...`
+                ? `VD: Lưu ảnh này vào ${entityLower}...`
                 : persona.chat.inputPlaceholder
             }
-            className="max-h-28 min-h-[36px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
+            className="max-h-32 min-h-[46px] flex-1 resize-none bg-transparent px-2 py-1 text-sm leading-snug text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
           />
           <VoiceInputButton
-            disabled={sending}
+            disabled={sending || loadingHistory}
             onTranscript={(text) => setInput(text)}
           />
           <button
             type="submit"
-            disabled={(!input.trim() && !attachedFile) || sending}
+            disabled={(!input.trim() && !attachedFile) || sending || loadingHistory}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--primary-foreground)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             style={{ backgroundColor: "var(--primary)" }}
             title="Gửi (Enter)"
@@ -546,6 +628,15 @@ export function ChatPanel({
           </button>
         </div>
       </form>
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        title="Xóa toàn bộ lịch sử trò chuyện?"
+        description="Toàn bộ tin nhắn trong không gian hiện tại sẽ bị xóa vĩnh viễn. Lịch học và dữ liệu đã lưu vẫn được giữ nguyên."
+        confirmLabel="Xóa hội thoại"
+        onConfirm={confirmClearChat}
+        onCancel={() => setConfirmClearOpen(false)}
+      />
     </div>
   );
 }

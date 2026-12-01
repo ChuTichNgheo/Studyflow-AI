@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { usePersona } from "@/components/persona/PersonaProvider";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { PortfolioModal } from "./PortfolioModal";
 import { PublicCvStudioModal } from "./PublicCvStudioModal";
 import { apiFetch } from "@/lib/http/api-client";
@@ -98,6 +99,8 @@ export function RoadmapWorkspace({
   const [editing, setEditing] = useState<GraduationMilestoneInput | null>(null);
   const [editCurrent, setEditCurrent] = useState("0");
   const [editTarget, setEditTarget] = useState("1");
+
+  useEscapeKey(Boolean(editing) && !busyId, () => setEditing(null));
   const [editUnit, setEditUnit] = useState("");
   const [editStatus, setEditStatus] = useState<MilestoneStatus>("not_started");
   const [editDeadline, setEditDeadline] = useState("");

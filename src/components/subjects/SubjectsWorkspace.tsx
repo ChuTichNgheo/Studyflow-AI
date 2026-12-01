@@ -17,6 +17,7 @@ import {
   Loader2,
   Maximize2,
   NotebookPen,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -25,6 +26,8 @@ import {
   X,
 } from "lucide-react";
 import { usePersona } from "@/components/persona/PersonaProvider";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { apiFetch } from "@/lib/http/api-client";
 import { toVNDateParts } from "@/lib/scheduler/timezone";
 import type { CramSheetResult } from "@/lib/ai/cram-sheet";
@@ -105,6 +108,11 @@ interface SubjectsWorkspaceProps {
   selectedSubjectId: string | null;
   onSelectSubjectId: (id: string | null) => void;
   onRefreshSubjects: () => Promise<void>;
+  onUpsertSubject?: (subject: SubjectDTO) => void;
+  onPatchSubjectLocal?: (subjectId: string, patch: Partial<SubjectDTO>) => void;
+  onDeleteSubjectOptimistic?: (subject: SubjectDTO) => Promise<void>;
+  onAddItemOptimistic?: (subjectId: string, item: SubjectItemDTO) => void;
+  onDeleteItemOptimistic?: (subjectId: string, itemId: string) => Promise<void>;
   onAskAiPlan: (prompt: string) => void;
   onOpenLightbox: (payload: LightboxPhotoPayload) => void;
   onNotifyToast: (msg: string) => void;
@@ -115,6 +123,11 @@ export function SubjectsWorkspace({
   selectedSubjectId,
   onSelectSubjectId,
   onRefreshSubjects,
+  onUpsertSubject,
+  onPatchSubjectLocal,
+  onDeleteSubjectOptimistic,
+  onAddItemOptimistic,
+  onDeleteItemOptimistic,
   onAskAiPlan,
   onOpenLightbox,
   onNotifyToast,
@@ -137,6 +150,19 @@ export function SubjectsWorkspace({
   const [newCategoryGroup, setNewCategoryGroup] = useState<SubjectCategoryGroup>("major");
   const [newNotes, setNewNotes] = useState("");
   const [savingSubject, setSavingSubject] = useState(false);
+  const [addSubjectError, setAddSubjectError] = useState<string | null>(null);
+
+  // Modal chỉnh sửa thông tin môn học
+  const [editSubjectOpen, setEditSubjectOpen] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editLecturer, setEditLecturer] = useState("");
+  const [editRoom, setEditRoom] = useState("");
+  const [editCredits, setEditCredits] = useState("3");
+  const [editSemester, setEditSemester] = useState<string>(DEFAULT_SEMESTERS_4_YEARS[0]);
+  const [editCategoryGroup, setEditCategoryGroup] = useState<SubjectCategoryGroup>("major");
+  const [editNotes, setEditNotes] = useState("");
+  const [savingEditSubject, setSavingEditSubject] = useState(false);
+  const [editSubjectError, setEditSubjectError] = useState<string | null>(null);
 
   // Chốt điểm tổng kết môn (Phase 8B)
   const [editingFinalScore, setEditingFinalScore] = useState(false);
@@ -159,6 +185,21 @@ export function SubjectsWorkspace({
   const [cramError, setCramError] = useState<string | null>(null);
   const [cramData, setCramData] = useState<CramSheetResult | null>(null);
   const [processWeight, setProcessWeight] = useState<number>(0.4);
+
+  // Confirm Dialog & per-item deleting guard
+  const [pendingDeleteSubject, setPendingDeleteSubject] =
+    useState<SubjectDTO | null>(null);
+  const [pendingDeleteItem, setPendingDeleteItem] = useState<{
+    subjectId: string;
+    item: SubjectItemDTO;
+  } | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+
+  useEscapeKey(addSubjectOpen && !savingSubject, () => setAddSubjectOpen(false));
+  useEscapeKey(editSubjectOpen && !savingEditSubject, () =>
+    setEditSubjectOpen(false)
+  );
+  useEscapeKey(addItemOpen && !savingItem, () => setAddItemOpen(false));
 
   const handleOpenCramSheet = async (subjectId: string) => {
     setCramOpen(true);
@@ -333,15 +374,23 @@ export function SubjectsWorkspace({
 
     setSavingFinalScore(true);
     try {
+      const nextStatus = parsed !== null ? "completed" : "active";
       await apiFetch(`/api/subjects/${selectedSubject.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           finalScore10: parsed,
-          status: parsed !== null ? "completed" : "active",
+          status: nextStatus,
         }),
       });
-      await onRefreshSubjects();
+      if (onPatchSubjectLocal) {
+        onPatchSubjectLocal(selectedSubject.id, {
+          finalScore10: parsed,
+          status: nextStatus,
+        });
+      } else {
+        await onRefreshSubjects();
+      }
       setEditingFinalScore(false);
       if (parsed !== null) {
         const conv = score10ToGrade4(parsed);
@@ -362,53 +411,173 @@ export function SubjectsWorkspace({
 
   const handleCreateSubject = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    if (!newName.trim()) {
+      setAddSubjectError(
+        `Vui lòng nhập tên ${persona.subjects.entitySingular.toLowerCase()}.`
+      );
+      return;
+    }
+    setAddSubjectError(null);
     setSavingSubject(true);
     try {
-      const data = await apiFetch<{ subject: { id: string; name: string } }>(
-        "/api/subjects",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "create",
-            name: newName.trim(),
-            lecturer: newLecturer.trim() || null,
-            room: newRoom.trim() || null,
-            credits: newCredits ? Number(newCredits) : 3,
-            semester: newSemester,
-            categoryGroup: newCategoryGroup,
-            notes: newNotes.trim() || null,
-          }),
-        }
-      );
-      await onRefreshSubjects();
-      onSelectSubjectId(data.subject.id);
+      const data = await apiFetch<{
+        subject: {
+          id: string;
+          name: string;
+          code?: string | null;
+          lecturer?: string | null;
+          room?: string | null;
+          credits?: number | null;
+          semester?: string;
+          status?: "active" | "completed" | "archived";
+          finalScore10?: number | null;
+          categoryGroup?: SubjectCategoryGroup;
+          color?: string;
+          notes?: string | null;
+          isPublic?: boolean;
+          createdAt?: number | string;
+        };
+      }>("/api/subjects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create",
+          name: newName.trim(),
+          lecturer: newLecturer.trim() || null,
+          room: newRoom.trim() || null,
+          credits: newCredits ? Number(newCredits) : 3,
+          semester: newSemester,
+          categoryGroup: newCategoryGroup,
+          notes: newNotes.trim() || null,
+        }),
+      });
+
+      const createdDto: SubjectDTO = {
+        id: data.subject.id,
+        name: data.subject.name,
+        code: data.subject.code ?? null,
+        lecturer: data.subject.lecturer ?? null,
+        room: data.subject.room ?? null,
+        credits: data.subject.credits ?? 3,
+        semester: data.subject.semester || newSemester,
+        status: data.subject.status || "active",
+        finalScore10: data.subject.finalScore10 ?? null,
+        categoryGroup: data.subject.categoryGroup || newCategoryGroup,
+        color: data.subject.color || "#7c3aed",
+        notes: data.subject.notes ?? null,
+        isPublic: data.subject.isPublic ?? false,
+        createdAt:
+          typeof data.subject.createdAt === "number"
+            ? data.subject.createdAt
+            : Date.now(),
+        counts: { total: 0, bonusPoints: 0, photos: 0 },
+        items: [],
+      };
+
+      if (onUpsertSubject) {
+        onUpsertSubject(createdDto);
+      } else {
+        await onRefreshSubjects();
+      }
+      onSelectSubjectId(createdDto.id);
       setNewName("");
       setNewLecturer("");
       setNewRoom("");
       setNewNotes("");
       setAddSubjectOpen(false);
-      onNotifyToast(`Đã thêm môn "${data.subject.name}"!`);
+      onNotifyToast(`Đã thêm môn "${createdDto.name}"!`);
     } catch (err) {
-      onNotifyToast(
-        err instanceof Error ? err.message : "Không thể tạo môn học."
-      );
+      const msg = err instanceof Error ? err.message : "Không thể tạo môn học.";
+      setAddSubjectError(msg);
+      onNotifyToast(msg);
     } finally {
       setSavingSubject(false);
     }
   };
 
-  const handleDeleteSubject = async (subj: SubjectDTO) => {
+  const openEditSubjectModal = (subj: SubjectDTO) => {
+    setEditName(subj.name);
+    setEditLecturer(subj.lecturer ?? "");
+    setEditRoom(subj.room ?? "");
+    setEditCredits(String(subj.credits ?? 3));
+    setEditSemester(subj.semester || DEFAULT_SEMESTERS_4_YEARS[0]);
+    setEditCategoryGroup(
+      (subj.categoryGroup as SubjectCategoryGroup) || "major"
+    );
+    setEditNotes(subj.notes ?? "");
+    setEditSubjectError(null);
+    setEditSubjectOpen(true);
+  };
+
+  const handleUpdateSubject = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedSubject) return;
+    if (!editName.trim()) {
+      setEditSubjectError(
+        `Vui lòng nhập tên ${persona.subjects.entitySingular.toLowerCase()}.`
+      );
+      return;
+    }
+    setEditSubjectError(null);
+    setSavingEditSubject(true);
     try {
-      await apiFetch(`/api/subjects/${subj.id}`, { method: "DELETE" });
-      if (selectedSubjectId === subj.id) onSelectSubjectId(null);
-      await onRefreshSubjects();
-      onNotifyToast(`Đã xóa môn "${subj.name}".`);
+      const creditsNum = editCredits ? Number(editCredits) : 3;
+      const patchPayload = {
+        name: editName.trim(),
+        lecturer: editLecturer.trim() || null,
+        room: editRoom.trim() || null,
+        credits: Number.isFinite(creditsNum) ? creditsNum : 3,
+        semester: editSemester,
+        categoryGroup: editCategoryGroup,
+        notes: editNotes.trim() || null,
+      };
+      await apiFetch(`/api/subjects/${selectedSubject.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patchPayload),
+        fallbackErrorMessage: "Không thể cập nhật thông tin.",
+      });
+      if (onPatchSubjectLocal) {
+        onPatchSubjectLocal(selectedSubject.id, patchPayload);
+      } else {
+        await onRefreshSubjects();
+      }
+      setEditSubjectOpen(false);
+      onNotifyToast(`Đã cập nhật "${patchPayload.name}"!`);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Không thể cập nhật thông tin.";
+      setEditSubjectError(msg);
+      onNotifyToast(msg);
+    } finally {
+      setSavingEditSubject(false);
+    }
+  };
+
+  const confirmDeleteSubject = async () => {
+    const subj = pendingDeleteSubject;
+    if (!subj || deletingIds.has(subj.id)) return;
+    setPendingDeleteSubject(null);
+    setDeletingIds((prev) => new Set(prev).add(subj.id));
+    try {
+      if (onDeleteSubjectOptimistic) {
+        await onDeleteSubjectOptimistic(subj);
+      } else {
+        await apiFetch(`/api/subjects/${subj.id}`, { method: "DELETE" });
+        if (selectedSubjectId === subj.id) onSelectSubjectId(null);
+        await onRefreshSubjects();
+        onNotifyToast(`Đã xóa môn "${subj.name}".`);
+      }
     } catch (err) {
       onNotifyToast(
         err instanceof Error ? err.message : "Không thể xóa môn học."
       );
+    } finally {
+      setDeletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(subj.id);
+        return next;
+      });
     }
   };
 
@@ -439,6 +608,7 @@ export function SubjectsWorkspace({
     setSavingItem(true);
 
     try {
+      let savedItem: SubjectItemDTO | null = null;
       if (itemFile) {
         const fd = new FormData();
         fd.append("file", itemFile);
@@ -447,22 +617,34 @@ export function SubjectsWorkspace({
         if (itemTitle.trim()) fd.append("title", itemTitle.trim());
         if (itemScore.trim()) fd.append("scoreValue", itemScore.trim());
         if (itemNote.trim()) fd.append("note", itemNote.trim());
-        await apiFetch("/api/subjects/items", { method: "POST", body: fd });
+        const res = await apiFetch<{ item?: SubjectItemDTO }>(
+          "/api/subjects/items",
+          { method: "POST", body: fd }
+        );
+        savedItem = res.item ?? null;
       } else {
-        await apiFetch("/api/subjects/items", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            subjectId: selectedSubject.id,
-            category: itemCategory,
-            title: itemTitle.trim(),
-            scoreValue: itemScore.trim() || null,
-            note: itemNote.trim() || null,
-          }),
-        });
+        const res = await apiFetch<{ item?: SubjectItemDTO }>(
+          "/api/subjects/items",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              subjectId: selectedSubject.id,
+              category: itemCategory,
+              title: itemTitle.trim(),
+              scoreValue: itemScore.trim() || null,
+              note: itemNote.trim() || null,
+            }),
+          }
+        );
+        savedItem = res.item ?? null;
       }
 
-      await onRefreshSubjects();
+      if (savedItem && onAddItemOptimistic) {
+        onAddItemOptimistic(selectedSubject.id, savedItem);
+      } else {
+        await onRefreshSubjects();
+      }
       setAddItemOpen(false);
       onNotifyToast(
         itemFile
@@ -478,17 +660,31 @@ export function SubjectsWorkspace({
     }
   };
 
-  const handleDeleteItem = async (itemId: string) => {
+  const confirmDeleteItem = async () => {
+    const pending = pendingDeleteItem;
+    if (!pending || deletingIds.has(pending.item.id)) return;
+    setPendingDeleteItem(null);
+    setDeletingIds((prev) => new Set(prev).add(pending.item.id));
     try {
-      await apiFetch(`/api/subjects/items/${itemId}`, {
-        method: "DELETE",
-      });
-      await onRefreshSubjects();
-      onNotifyToast("Đã xóa mục khỏi kho môn học.");
+      if (onDeleteItemOptimistic) {
+        await onDeleteItemOptimistic(pending.subjectId, pending.item.id);
+      } else {
+        await apiFetch(`/api/subjects/items/${pending.item.id}`, {
+          method: "DELETE",
+        });
+        await onRefreshSubjects();
+        onNotifyToast("Đã xóa mục khỏi kho môn học.");
+      }
     } catch (err) {
       onNotifyToast(
         err instanceof Error ? err.message : "Không thể xóa mục đã lưu."
       );
+    } finally {
+      setDeletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(pending.item.id);
+        return next;
+      });
     }
   };
 
@@ -582,11 +778,19 @@ export function SubjectsWorkspace({
             )}
             <button
               type="button"
-              onClick={() => void handleDeleteItem(item.id)}
+              disabled={deletingIds.has(item.id)}
+              onClick={() =>
+                setPendingDeleteItem({ subjectId: subject.id, item })
+              }
               title="Xóa mục này"
-              className="rounded-lg p-1 text-slate-400 opacity-70 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+              aria-label={`Xóa ${item.title}`}
+              className="rounded-lg p-1 text-slate-400 opacity-70 transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50 group-hover:opacity-100"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              {deletingIds.has(item.id) ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-500" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
             </button>
           </div>
         </div>
@@ -901,9 +1105,16 @@ export function SubjectsWorkspace({
 
         {/* Modal Thêm Môn học */}
         {addSubjectOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div
+            onClick={() => {
+              if (!savingSubject) setAddSubjectOpen(false);
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          >
             <form
               onSubmit={handleCreateSubject}
+              onClick={(e) => e.stopPropagation()}
+              noValidate
               className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
             >
               <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
@@ -911,12 +1122,18 @@ export function SubjectsWorkspace({
                 <button
                   type="button"
                   onClick={() => setAddSubjectOpen(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                  aria-label="Đóng hộp thoại"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
               <div className="space-y-3 p-5 text-xs">
+                {addSubjectError && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
+                    {addSubjectError}
+                  </div>
+                )}
                 <label className="block space-y-1">
                   <span className="font-semibold">
                     Tên {persona.subjects.entitySingular.toLowerCase()} *
@@ -925,7 +1142,10 @@ export function SubjectsWorkspace({
                     type="text"
                     required
                     value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
+                    onChange={(e) => {
+                      setNewName(e.target.value);
+                      if (addSubjectError) setAddSubjectError(null);
+                    }}
                     placeholder={`Nhập tên ${persona.subjects.entitySingular.toLowerCase()}...`}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-violet-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                   />
@@ -943,13 +1163,14 @@ export function SubjectsWorkspace({
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
                     />
                   </label>
-                  <label className="block space-y-1">
-                    <span className="font-semibold">
+                  <div className="block space-y-1">
+                    <span className="block font-semibold">
                       {persona.subjects.roomFieldLabel} / {persona.subjects.creditsFieldLabel}
                     </span>
                     <div className="flex gap-1.5">
                       <input
                         type="text"
+                        aria-label={persona.subjects.roomFieldLabel}
                         value={newRoom}
                         onChange={(e) => setNewRoom(e.target.value)}
                         placeholder={persona.subjects.roomPlaceholder}
@@ -957,6 +1178,7 @@ export function SubjectsWorkspace({
                       />
                       <input
                         type="number"
+                        aria-label={persona.subjects.creditsFieldLabel}
                         min={1}
                         max={10}
                         value={newCredits}
@@ -964,7 +1186,7 @@ export function SubjectsWorkspace({
                         className="w-16 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
                       />
                     </div>
-                  </label>
+                  </div>
                 </div>
                 {persona.modules.showSemesterFilter && (
                 <div className="grid grid-cols-2 gap-2.5">
@@ -1023,16 +1245,29 @@ export function SubjectsWorkspace({
                 </button>
                 <button
                   type="submit"
-                  disabled={savingSubject || !newName.trim()}
+                  disabled={savingSubject}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
                 >
                   {savingSubject && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  Tạo môn học
+                  Tạo {persona.subjects.entitySingular.toLowerCase()}
                 </button>
               </div>
             </form>
           </div>
         )}
+
+        <ConfirmDialog
+          open={Boolean(pendingDeleteItem)}
+          title="Xóa mục đã lưu?"
+          description={
+            pendingDeleteItem
+              ? `Bạn có chắc muốn xóa "${pendingDeleteItem.item.title}"? Hành động này không thể hoàn tác.`
+              : ""
+          }
+          confirmLabel="Xóa mục"
+          onConfirm={confirmDeleteItem}
+          onCancel={() => setPendingDeleteItem(null)}
+        />
       </div>
     );
   }
@@ -1110,11 +1345,26 @@ export function SubjectsWorkspace({
             </button>
             <button
               type="button"
-              onClick={() => void handleDeleteSubject(selectedSubject)}
-              title="Xóa môn học này"
-              className="rounded-xl p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+              onClick={() => openEditSubjectModal(selectedSubject)}
+              title={`Chỉnh sửa ${persona.subjects.entitySingular.toLowerCase()}`}
+              aria-label={`Chỉnh sửa ${selectedSubject.name}`}
+              className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
             >
-              <Trash2 className="h-4 w-4" />
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              disabled={deletingIds.has(selectedSubject.id)}
+              onClick={() => setPendingDeleteSubject(selectedSubject)}
+              title="Xóa môn học này"
+              aria-label={`Xóa ${selectedSubject.name}`}
+              className="rounded-xl p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {deletingIds.has(selectedSubject.id) ? (
+                <Loader2 className="h-4 w-4 animate-spin text-rose-500" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
             </button>
           </div>
         </div>
@@ -1392,7 +1642,7 @@ export function SubjectsWorkspace({
                       Chọn ảnh chụp bảng / điểm cộng (tùy chọn)
                     </span>
                     <span className="mt-0.5 text-[11px] text-slate-400">
-                      PNG, JPG, WEBP ≤ 5MB · Tự nén WebP ≤ 400KB & AI Vision đọc nội dung
+                      PNG, JPG, WEBP tối đa 5MB · AI tự đọc nội dung &amp; tối ưu dung lượng ảnh
                     </span>
                   </>
                 )}
@@ -1462,6 +1712,166 @@ export function SubjectsWorkspace({
           </form>
         </div>
       )}
+      {/* Modal Chỉnh sửa Môn học */}
+      {editSubjectOpen && (
+        <div
+          onClick={() => {
+            if (!savingEditSubject) setEditSubjectOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+        >
+          <form
+            onSubmit={handleUpdateSubject}
+            onClick={(e) => e.stopPropagation()}
+            noValidate
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+              <h3 className="text-sm font-bold">
+                Chỉnh sửa {persona.subjects.entitySingular.toLowerCase()}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditSubjectOpen(false)}
+                aria-label="Đóng hộp thoại chỉnh sửa"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-3 p-5 text-xs">
+              {editSubjectError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
+                  {editSubjectError}
+                </div>
+              )}
+              <label className="block space-y-1">
+                <span className="font-semibold">
+                  Tên {persona.subjects.entitySingular.toLowerCase()} *
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => {
+                    setEditName(e.target.value);
+                    if (editSubjectError) setEditSubjectError(null);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-violet-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="font-semibold">
+                    {persona.subjects.lecturerFieldLabel}
+                  </span>
+                  <input
+                    type="text"
+                    value={editLecturer}
+                    onChange={(e) => setEditLecturer(e.target.value)}
+                    placeholder={persona.subjects.lecturerPlaceholder}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </label>
+                <div className="block space-y-1">
+                  <span className="block font-semibold">
+                    {persona.subjects.roomFieldLabel} /{" "}
+                    {persona.subjects.creditsFieldLabel}
+                  </span>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      aria-label={persona.subjects.roomFieldLabel}
+                      value={editRoom}
+                      onChange={(e) => setEditRoom(e.target.value)}
+                      placeholder={persona.subjects.roomPlaceholder}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    />
+                    <input
+                      type="number"
+                      aria-label={persona.subjects.creditsFieldLabel}
+                      min={1}
+                      max={10}
+                      value={editCredits}
+                      onChange={(e) => setEditCredits(e.target.value)}
+                      className="w-16 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    />
+                  </div>
+                </div>
+              </div>
+              {persona.modules.showSemesterFilter && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Học kỳ</span>
+                    <select
+                      value={editSemester}
+                      onChange={(e) => setEditSemester(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    >
+                      {DEFAULT_SEMESTERS_4_YEARS.map((sem) => (
+                        <option key={sem} value={sem}>
+                          {sem}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Nhóm tín chỉ</span>
+                    <select
+                      value={editCategoryGroup}
+                      onChange={(e) =>
+                        setEditCategoryGroup(
+                          e.target.value as SubjectCategoryGroup
+                        )
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    >
+                      {(
+                        Object.keys(
+                          CATEGORY_GROUP_LABELS
+                        ) as SubjectCategoryGroup[]
+                      ).map((k) => (
+                        <option key={k} value={k}>
+                          {CATEGORY_GROUP_LABELS[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
+              <label className="block space-y-1">
+                <span className="font-semibold">Ghi chú</span>
+                <textarea
+                  rows={2}
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setEditSubjectOpen(false)}
+                className="rounded-xl px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={savingEditSubject}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+              >
+                {savingEditSubject && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                Lưu thay đổi
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       <CramSheetModal
         key={cramData?.subjectId ?? (cramOpen ? "open" : "closed")}
         open={cramOpen}
@@ -1474,6 +1884,32 @@ export function SubjectsWorkspace({
           onNotifyToast("Đã lưu Đề cương ôn thi vào Kho tài liệu môn!");
         }}
         onScheduleStudy={onAskAiPlan}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteSubject)}
+        title={`Xóa ${persona.subjects.entitySingular.toLowerCase()}?`}
+        description={
+          pendingDeleteSubject
+            ? `Xóa "${pendingDeleteSubject.name}" cùng toàn bộ ${pendingDeleteSubject.items.length} ảnh/ghi chú bên trong? Hành động này không thể hoàn tác.`
+            : ""
+        }
+        confirmLabel="Xóa vĩnh viễn"
+        onConfirm={confirmDeleteSubject}
+        onCancel={() => setPendingDeleteSubject(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteItem)}
+        title="Xóa mục đã lưu?"
+        description={
+          pendingDeleteItem
+            ? `Bạn có chắc muốn xóa "${pendingDeleteItem.item.title}" khỏi kho? Hành động này không thể hoàn tác.`
+            : ""
+        }
+        confirmLabel="Xóa mục"
+        onConfirm={confirmDeleteItem}
+        onCancel={() => setPendingDeleteItem(null)}
       />
     </div>
   );

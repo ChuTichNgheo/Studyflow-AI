@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -8,7 +8,6 @@ import {
   ImagePlus,
   MessageSquareText,
   PanelLeft,
-  PanelLeftClose,
   Search,
   Settings,
   ShieldCheck,
@@ -23,10 +22,8 @@ import { SessionDetailModal } from "@/components/calendar/SessionDetailModal";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { TimetableUploadModal } from "@/components/chat/TimetableUploadModal";
 import { FocusSessionModal } from "@/components/focus/FocusSessionModal";
-import {
-  PersonaIcon,
-  PersonaProvider,
-} from "@/components/persona/PersonaProvider";
+import { PersonaIcon, PersonaProvider } from "@/components/persona/PersonaProvider";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import {
   PanicRescheduleDialog,
   type OverloadAdviceDTO,
@@ -59,10 +56,12 @@ import { isDrlSubjectName } from "@/lib/subjects/drl";
 import type {
   ChatMessageDTO,
   CurrentUserSummaryDTO,
+  FixedBlockDTO,
   GraduationMilestoneDTO,
   ScheduleSnapshotDTO,
   SessionDTO,
   SubjectDTO,
+  SubjectItemDTO,
   WorkspaceSummaryDTO,
 } from "@/types/studyflow";
 
@@ -126,6 +125,8 @@ export function StudyFlowWorkspace({
   const [desktopChatOpen, setDesktopChatOpen] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
+  useEscapeKey(Boolean(lightboxPhoto), () => setLightboxPhoto(null));
+
   // Global Ctrl+K (Command Palette) & Ctrl+J (Toggle AI Sidebar) shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -160,8 +161,14 @@ export function StudyFlowWorkspace({
     [activeWorkspace.persona]
   );
 
-  // Sync SSR props if Next router refreshes into a different workspace
+  const activeWorkspaceIdRef = useRef<string>(initialActiveWorkspace.id);
+  const lastSsrWorkspaceIdRef = useRef<string>(initialActiveWorkspace.id);
+
+  // Sync SSR props only when Next router actually navigates/refreshes into a different SSR workspace
   useEffect(() => {
+    if (initialActiveWorkspace.id === lastSsrWorkspaceIdRef.current) return;
+    lastSsrWorkspaceIdRef.current = initialActiveWorkspace.id;
+    activeWorkspaceIdRef.current = initialActiveWorkspace.id;
     setUser(initialUser);
     setActiveWorkspace(initialActiveWorkspace);
     setWorkspaces(initialWorkspaces);
@@ -230,45 +237,63 @@ export function StudyFlowWorkspace({
     }, 4500);
   }, []);
 
-  const refreshSchedule = useCallback(async () => {
+  const refreshSchedule = useCallback(async (targetWorkspaceId?: string) => {
+    const wsId = targetWorkspaceId ?? activeWorkspaceIdRef.current;
     try {
       const data = await apiFetch<ScheduleSnapshotDTO>("/api/schedule", {
         cache: "no-store",
+        headers: { "x-workspace-id": wsId },
       });
-      setSchedule(data);
+      if (activeWorkspaceIdRef.current === wsId) {
+        setSchedule(data);
+      }
     } catch {
       // Ignore silent refresh failures
     }
   }, []);
 
-  const refreshMessages = useCallback(async () => {
+  const refreshMessages = useCallback(async (targetWorkspaceId?: string) => {
+    const wsId = targetWorkspaceId ?? activeWorkspaceIdRef.current;
     try {
       const data = await apiFetch<{ messages: ChatMessageDTO[] }>("/api/chat", {
         cache: "no-store",
+        headers: { "x-workspace-id": wsId },
       });
-      setMessages(data.messages);
+      if (activeWorkspaceIdRef.current === wsId) {
+        setMessages(data.messages);
+      }
     } catch {
       // Ignore silent refresh failures
     }
   }, []);
 
-  const refreshSubjects = useCallback(async () => {
+  const refreshSubjects = useCallback(async (targetWorkspaceId?: string) => {
+    const wsId = targetWorkspaceId ?? activeWorkspaceIdRef.current;
     try {
       const data = await apiFetch<{ subjects: SubjectDTO[] }>("/api/subjects", {
         cache: "no-store",
+        headers: { "x-workspace-id": wsId },
       });
-      setSubjects(data.subjects);
+      if (activeWorkspaceIdRef.current === wsId) {
+        setSubjects(data.subjects);
+      }
     } catch {
       // Ignore silent refresh failures
     }
   }, []);
 
-  const refreshMilestones = useCallback(async () => {
+  const refreshMilestones = useCallback(async (targetWorkspaceId?: string) => {
+    const wsId = targetWorkspaceId ?? activeWorkspaceIdRef.current;
     try {
       const data = await apiFetch<{
         milestones: GraduationMilestoneDTO[];
-      }>("/api/graduation", { cache: "no-store" });
-      setMilestones(data.milestones);
+      }>("/api/graduation", {
+        cache: "no-store",
+        headers: { "x-workspace-id": wsId },
+      });
+      if (activeWorkspaceIdRef.current === wsId) {
+        setMilestones(data.milestones);
+      }
     } catch {
       // Ignore silent refresh failures
     }
@@ -285,24 +310,45 @@ export function StudyFlowWorkspace({
     setExternalPrompt(null);
   }, []);
 
-  const reloadAllWorkspaceData = useCallback(async () => {
-    await Promise.all([
-      refreshSchedule(),
-      refreshMessages(),
-      refreshSubjects(),
-      refreshMilestones(),
-    ]);
-  }, [
-    refreshMessages,
-    refreshMilestones,
-    refreshSchedule,
-    refreshSubjects,
-  ]);
+  const reloadAllWorkspaceData = useCallback(
+    async (targetWorkspaceId?: string) => {
+      const wsId = targetWorkspaceId ?? activeWorkspaceIdRef.current;
+      await Promise.all([
+        refreshSchedule(wsId),
+        refreshMessages(wsId),
+        refreshSubjects(wsId),
+        refreshMilestones(wsId),
+      ]);
+    },
+    [
+      refreshMessages,
+      refreshMilestones,
+      refreshSchedule,
+      refreshSubjects,
+    ]
+  );
 
   const handleSwitchWorkspace = useCallback(
     async (targetWorkspaceId: string) => {
       if (targetWorkspaceId === activeWorkspace.id) return;
+      const prevWorkspace = activeWorkspace;
+      const prevSchedule = schedule;
+      const prevMessages = messages;
+      const prevSubjects = subjects;
+      const prevMilestones = milestones;
+      const nextWs = workspaces.find((w) => w.id === targetWorkspaceId);
+
       setSwitchingWorkspace(true);
+      activeWorkspaceIdRef.current = targetWorkspaceId;
+      if (nextWs) {
+        setActiveWorkspace(nextWs);
+      }
+      // Immediately clear stale workspace content so data never leaks across personas
+      resetLocalWorkspaceUiState();
+      setMessages([]);
+      setSubjects([]);
+      setMilestones([]);
+
       try {
         await apiFetch("/api/workspaces/switch", {
           method: "POST",
@@ -311,19 +357,19 @@ export function StudyFlowWorkspace({
           fallbackErrorMessage: "Không thể chuyển đổi không gian làm việc.",
         });
 
-        const nextWs = workspaces.find((w) => w.id === targetWorkspaceId);
-        if (nextWs) {
-          setActiveWorkspace(nextWs);
-        }
-        resetLocalWorkspaceUiState();
-        await reloadAllWorkspaceData();
-        router.refresh();
+        await reloadAllWorkspaceData(targetWorkspaceId);
         if (nextWs) {
           showToast(
             `Đã chuyển sang "${nextWs.name}" (${getPersonaConfig(nextWs.persona).name}).`
           );
         }
       } catch (err) {
+        activeWorkspaceIdRef.current = prevWorkspace.id;
+        setActiveWorkspace(prevWorkspace);
+        setSchedule(prevSchedule);
+        setMessages(prevMessages);
+        setSubjects(prevSubjects);
+        setMilestones(prevMilestones);
         showToast(
           err instanceof Error
             ? err.message
@@ -334,11 +380,14 @@ export function StudyFlowWorkspace({
       }
     },
     [
-      activeWorkspace.id,
+      activeWorkspace,
+      messages,
+      milestones,
       reloadAllWorkspaceData,
       resetLocalWorkspaceUiState,
-      router,
+      schedule,
       showToast,
+      subjects,
       workspaces,
     ]
   );
@@ -398,41 +447,291 @@ export function StudyFlowWorkspace({
     async (session: SessionDTO) => {
       const nextStatus =
         session.status === "completed" ? "scheduled" : "completed";
+      const wsId = activeWorkspaceIdRef.current;
+
+      // Optimistic update for instant feel
+      setSchedule((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) =>
+          s.id === session.id ? { ...s, status: nextStatus } : s
+        ),
+      }));
+      showToast(
+        nextStatus === "completed"
+          ? `Đã hoàn thành "${session.taskTitle}"!`
+          : `Đã mở lại "${session.taskTitle}".`
+      );
+
       try {
         await apiFetch(`/api/sessions/${session.id}`, {
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-workspace-id": wsId,
+          },
           body: JSON.stringify({ status: nextStatus }),
         });
-        await refreshSchedule();
-        showToast(
-          nextStatus === "completed"
-            ? `Đã hoàn thành "${session.taskTitle}"!`
-            : `Đã mở lại "${session.taskTitle}".`
-        );
       } catch (err) {
+        if (activeWorkspaceIdRef.current === wsId) {
+          setSchedule((prev) => ({
+            ...prev,
+            sessions: prev.sessions.map((s) =>
+              s.id === session.id ? { ...s, status: session.status } : s
+            ),
+          }));
+        }
         showToast(
           err instanceof Error ? err.message : "Không thể cập nhật phiên."
         );
       }
     },
-    [refreshSchedule, showToast]
+    [showToast]
   );
 
   const handleDeleteGoal = useCallback(
     async (goalId: string) => {
+      const wsId = activeWorkspaceIdRef.current;
+      const prevSchedule = schedule;
+
+      // Optimistic removal
+      setSchedule((prev) => ({
+        ...prev,
+        goals: prev.goals.filter((g) => g.id !== goalId),
+        tasks: prev.tasks.filter((t) => t.goalId !== goalId),
+        sessions: prev.sessions.filter((s) => s.goalId !== goalId),
+      }));
+      showToast("Đã xóa mục tiêu và các phiên liên quan.");
+
       try {
-        await apiFetch(`/api/goals/${goalId}`, { method: "DELETE" });
-        await refreshSchedule();
-        showToast("Đã xóa mục tiêu và các phiên liên quan.");
+        await apiFetch(`/api/goals/${goalId}`, {
+          method: "DELETE",
+          headers: { "x-workspace-id": wsId },
+        });
       } catch (err) {
+        if (activeWorkspaceIdRef.current === wsId) {
+          setSchedule(prevSchedule);
+        }
         showToast(
           err instanceof Error ? err.message : "Không thể xóa mục tiêu."
         );
       }
     },
-    [refreshSchedule, showToast]
+    [schedule, showToast]
   );
+
+  const handleUpsertSubject = useCallback((newSubject: SubjectDTO) => {
+    setSubjects((prev) => {
+      const exists = prev.some((s) => s.id === newSubject.id);
+      if (exists) {
+        return prev.map((s) => (s.id === newSubject.id ? newSubject : s));
+      }
+      return [...prev, newSubject];
+    });
+  }, []);
+
+  const handlePatchSubjectLocal = useCallback(
+    (subjectId: string, patch: Partial<SubjectDTO>) => {
+      setSubjects((prev) =>
+        prev.map((s) => (s.id === subjectId ? { ...s, ...patch } : s))
+      );
+    },
+    []
+  );
+
+  const handlePatchItemLocal = useCallback(
+    (subjectId: string, itemId: string, patch: Partial<SubjectItemDTO>) => {
+      setSubjects((prev) =>
+        prev.map((s) => {
+          if (s.id !== subjectId) return s;
+          return {
+            ...s,
+            items: s.items.map((item) =>
+              item.id === itemId ? { ...item, ...patch } : item
+            ),
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const handleDeleteSubjectOptimistic = useCallback(
+    async (subject: SubjectDTO) => {
+      const wsId = activeWorkspaceIdRef.current;
+      const prevSubjects = subjects;
+      const prevSelectedId = selectedSubjectId;
+
+      setSubjects((prev) => prev.filter((s) => s.id !== subject.id));
+      if (selectedSubjectId === subject.id) {
+        setSelectedSubjectId(null);
+      }
+      showToast(`Đã xóa "${subject.name}".`);
+
+      try {
+        await apiFetch(`/api/subjects/${subject.id}`, {
+          method: "DELETE",
+          headers: { "x-workspace-id": wsId },
+        });
+      } catch (err) {
+        if (activeWorkspaceIdRef.current === wsId) {
+          setSubjects(prevSubjects);
+          setSelectedSubjectId(prevSelectedId);
+        }
+        throw err;
+      }
+    },
+    [selectedSubjectId, showToast, subjects]
+  );
+
+  const handleAddItemOptimistic = useCallback(
+    (subjectId: string, item: SubjectItemDTO, fallbackSubject?: SubjectDTO) => {
+      setSubjects((prev) => {
+        const hasSubject = prev.some((s) => s.id === subjectId);
+        const list =
+          hasSubject || !fallbackSubject ? prev : [...prev, fallbackSubject];
+        return list.map((s) => {
+          if (s.id !== subjectId) return s;
+          const nextItems = [item, ...s.items.filter((i) => i.id !== item.id)];
+          return {
+            ...s,
+            items: nextItems,
+            counts: {
+              total: nextItems.length,
+              bonusPoints: nextItems.filter((i) => i.category === "bonus_point")
+                .length,
+              photos: nextItems.filter((i) => Boolean(i.imagePath)).length,
+            },
+          };
+        });
+      });
+    },
+    []
+  );
+
+  const handleDeleteItemOptimistic = useCallback(
+    async (subjectId: string, itemId: string) => {
+      const wsId = activeWorkspaceIdRef.current;
+      const prevSubjects = subjects;
+
+      setSubjects((prev) =>
+        prev.map((s) => {
+          if (s.id !== subjectId) return s;
+          const nextItems = s.items.filter((i) => i.id !== itemId);
+          return {
+            ...s,
+            items: nextItems,
+            counts: {
+              total: nextItems.length,
+              bonusPoints: nextItems.filter((i) => i.category === "bonus_point")
+                .length,
+              photos: nextItems.filter((i) => Boolean(i.imagePath)).length,
+            },
+          };
+        })
+      );
+      showToast("Đã xóa mục khỏi kho.");
+
+      try {
+        await apiFetch(`/api/subjects/items/${itemId}`, {
+          method: "DELETE",
+          headers: { "x-workspace-id": wsId },
+        });
+      } catch (err) {
+        if (activeWorkspaceIdRef.current === wsId) {
+          setSubjects(prevSubjects);
+        }
+        throw err;
+      }
+    },
+    [showToast, subjects]
+  );
+
+  const handleFixedBlockAdded = useCallback(
+    (block: FixedBlockDTO, msg: string) => {
+      setSchedule((prev) => ({
+        ...prev,
+        fixedBlocks: [...prev.fixedBlocks, block],
+      }));
+      showToast(msg);
+    },
+    [showToast]
+  );
+
+  const handleDeleteFixedBlockOptimistic = useCallback(
+    async (block: FixedBlockDTO) => {
+      const wsId = activeWorkspaceIdRef.current;
+      const prevBlocks = schedule.fixedBlocks;
+
+      setSchedule((prev) => ({
+        ...prev,
+        fixedBlocks: prev.fixedBlocks.filter((b) => b.id !== block.id),
+      }));
+      showToast(`Đã xóa khung giờ "${block.title}".`);
+
+      try {
+        await apiFetch(`/api/fixed-blocks?id=${encodeURIComponent(block.id)}`, {
+          method: "DELETE",
+          headers: { "x-workspace-id": wsId },
+          fallbackErrorMessage: "Không thể xóa khung giờ cố định.",
+        });
+      } catch (err) {
+        if (activeWorkspaceIdRef.current === wsId) {
+          setSchedule((prev) => ({ ...prev, fixedBlocks: prevBlocks }));
+        }
+        throw err;
+      }
+    },
+    [schedule.fixedBlocks, showToast]
+  );
+
+  const handleDeleteSessionOptimistic = useCallback(
+    async (session: SessionDTO) => {
+      const wsId = activeWorkspaceIdRef.current;
+      const prevSessions = schedule.sessions;
+
+      setSchedule((prev) => ({
+        ...prev,
+        sessions: prev.sessions.filter((s) => s.id !== session.id),
+      }));
+      showToast("Đã xóa phiên học khỏi lịch.");
+
+      try {
+        await apiFetch(`/api/sessions/${session.id}`, {
+          method: "DELETE",
+          headers: { "x-workspace-id": wsId },
+          fallbackErrorMessage: "Không thể xóa phiên học.",
+        });
+      } catch (err) {
+        if (activeWorkspaceIdRef.current === wsId) {
+          setSchedule((prev) => ({ ...prev, sessions: prevSessions }));
+        }
+        showToast(
+          err instanceof Error ? err.message : "Không thể xóa phiên học."
+        );
+      }
+    },
+    [schedule.sessions, showToast]
+  );
+
+  const handleClearChatOptimistic = useCallback(async () => {
+    const wsId = activeWorkspaceIdRef.current;
+    const prevMessages = messages;
+
+    setMessages([]);
+    showToast("Đã xóa lịch sử trò chuyện.");
+
+    try {
+      await apiFetch("/api/chat", {
+        method: "DELETE",
+        headers: { "x-workspace-id": wsId },
+      });
+    } catch (err) {
+      if (activeWorkspaceIdRef.current === wsId) {
+        setMessages(prevMessages);
+      }
+      throw err;
+    }
+  }, [messages, showToast]);
 
   const handleRescheduleCompleted = useCallback(
     async (result: RescheduleApiResponse) => {
@@ -545,30 +844,18 @@ export function StudyFlowWorkspace({
               onLogout={handleLogout}
             />
 
-            <button
-              type="button"
-              onClick={() => setDesktopChatOpen((prev) => !prev)}
-              title={
-                desktopChatOpen
-                  ? "Thu gọn khung AI Chat để xem rộng (Ctrl+J)"
-                  : "Mở lại khung AI Chat (Ctrl+J)"
-              }
-              aria-label="Ẩn hoặc hiện khung AI Chat"
-              className={`hidden items-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition lg:inline-flex ${
-                desktopChatOpen
-                  ? "border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-                  : "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-              }`}
-            >
-              {desktopChatOpen ? (
-                <PanelLeftClose className="h-3.5 w-3.5" />
-              ) : (
-                <>
-                  <PanelLeft className="h-3.5 w-3.5" />
-                  <span className="hidden xl:inline">Mở AI</span>
-                </>
-              )}
-            </button>
+            {!desktopChatOpen && (
+              <button
+                type="button"
+                onClick={() => setDesktopChatOpen(true)}
+                title="Mở lại khung AI Chat (Ctrl+J)"
+                aria-label="Mở khung AI Chat"
+                className="hidden items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent-text)] transition hover:opacity-90 lg:inline-flex"
+              >
+                <PanelLeft className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">Mở AI</span>
+              </button>
+            )}
           </div>
 
           {/* Desktop Right-Pane Mode Switcher with Framer Motion Sliding Pill */}
@@ -648,8 +935,9 @@ export function StudyFlowWorkspace({
               <button
                 type="button"
                 onClick={() => setTimetableModalOpen(true)}
-                className="hidden items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-semibold text-[var(--foreground)]/85 transition hover:bg-[var(--muted)] md:inline-flex"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-xs font-semibold text-[var(--foreground)]/85 transition hover:bg-[var(--muted)] sm:px-2.5"
                 title={persona.header.timetableTitle}
+                aria-label={persona.header.timetableTitle}
               >
                 <ImagePlus className="h-3.5 w-3.5 text-[var(--accent-text)]" />
                 <span className="hidden 2xl:inline">
@@ -710,8 +998,19 @@ export function StudyFlowWorkspace({
             }`}
           >
             <ChatPanel
+              workspaceId={activeWorkspace.id}
+              loadingHistory={switchingWorkspace}
               messages={messages}
               onMessagesChange={setMessages}
+              onScheduleSnapshotReceived={(snapshot) => {
+                setSchedule(snapshot);
+                setOverloadBannerDismissed(false);
+                showToast(persona.chat.scheduleUpdatedToast);
+              }}
+              onSubjectsSnapshotReceived={(nextSubjects) => {
+                setSubjects(nextSubjects);
+                showToast(persona.chat.vaultUpdatedToast);
+              }}
               onScheduleMutated={async () => {
                 await refreshSchedule();
                 setOverloadBannerDismissed(false);
@@ -721,6 +1020,7 @@ export function StudyFlowWorkspace({
                 await refreshSubjects();
                 showToast(persona.chat.vaultUpdatedToast);
               }}
+              onClearChatOptimistic={handleClearChatOptimistic}
               onOpenSubject={handleOpenSubjectFromChat}
               onOpenLightbox={setLightboxPhoto}
               onCommitWhatIfEvent={handleCommitWhatIfEvent}
@@ -765,6 +1065,9 @@ export function StudyFlowWorkspace({
                     setMobileTab("roadmap");
                   }}
                   onRefreshSubjects={refreshSubjects}
+                  onAddItemOptimistic={handleAddItemOptimistic}
+                  onPatchItemLocal={handlePatchItemLocal}
+                  onDeleteItemOptimistic={handleDeleteItemOptimistic}
                   onAskAiPrompt={handleAskAiPrompt}
                   onOpenLightbox={setLightboxPhoto}
                   onNotifyToast={showToast}
@@ -778,6 +1081,11 @@ export function StudyFlowWorkspace({
                   selectedSubjectId={selectedSubjectId}
                   onSelectSubjectId={setSelectedSubjectId}
                   onRefreshSubjects={refreshSubjects}
+                  onUpsertSubject={handleUpsertSubject}
+                  onPatchSubjectLocal={handlePatchSubjectLocal}
+                  onDeleteSubjectOptimistic={handleDeleteSubjectOptimistic}
+                  onAddItemOptimistic={handleAddItemOptimistic}
+                  onDeleteItemOptimistic={handleDeleteItemOptimistic}
                   onAskAiPlan={handleAskAiPrompt}
                   onOpenLightbox={setLightboxPhoto}
                   onNotifyToast={showToast}
@@ -804,6 +1112,7 @@ export function StudyFlowWorkspace({
                 )}
                 <div className="min-h-0 flex-1">
                   <CalendarWorkspace
+                    workspaceId={activeWorkspace.id}
                     preferences={schedule.preferences}
                     fixedBlocks={schedule.fixedBlocks}
                     goals={schedule.goals}
@@ -811,6 +1120,8 @@ export function StudyFlowWorkspace({
                     onSelectSession={setSelectedSession}
                     onQuickToggleSession={handleQuickToggleSession}
                     onDeleteGoal={handleDeleteGoal}
+                    onFixedBlockAdded={handleFixedBlockAdded}
+                    onDeleteFixedBlockOptimistic={handleDeleteFixedBlockOptimistic}
                   />
                 </div>
               </>
@@ -826,19 +1137,13 @@ export function StudyFlowWorkspace({
           <button
             type="button"
             onClick={() => setMobileTab("chat")}
+            aria-current={mobileTab === "chat" ? "page" : undefined}
             className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition-colors ${
               mobileTab === "chat"
-                ? "text-[var(--accent-text)]"
+                ? "bg-[var(--accent-soft)] text-[var(--accent-text)]"
                 : "text-[var(--muted-foreground)]"
             }`}
           >
-            {mobileTab === "chat" && (
-              <motion.span
-                layoutId="mobile-active-tab-pill"
-                transition={{ type: "spring", stiffness: 520, damping: 36 }}
-                className="absolute inset-0 rounded-xl bg-[var(--accent-soft)]"
-              />
-            )}
             <MessageSquareText className="relative z-10 h-4 w-4" />
             <span className="relative z-10 leading-none">AI</span>
           </button>
@@ -850,6 +1155,7 @@ export function StudyFlowWorkspace({
               <button
                 key={tabKey}
                 type="button"
+                aria-current={active ? "page" : undefined}
                 onClick={() => {
                   if (tabKey === "subjects") setSelectedSubjectId(null);
                   setRightView(tabKey);
@@ -857,17 +1163,10 @@ export function StudyFlowWorkspace({
                 }}
                 className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition-colors ${
                   active
-                    ? tab.activeClass
+                    ? `bg-[var(--muted)] ${tab.activeClass}`
                     : "text-[var(--muted-foreground)]"
                 }`}
               >
-                {active && (
-                  <motion.span
-                    layoutId="mobile-active-tab-pill"
-                    transition={{ type: "spring", stiffness: 520, damping: 36 }}
-                    className="absolute inset-0 rounded-xl bg-[var(--muted)]"
-                  />
-                )}
                 <PersonaIcon name={tab.icon} className="relative z-10 h-4 w-4" />
                 <span className="relative z-10 leading-none">
                   {tab.mobileLabel}
@@ -943,11 +1242,12 @@ export function StudyFlowWorkspace({
           user={user}
           activeWorkspace={activeWorkspace}
           onCompleted={async (payload) => {
+            activeWorkspaceIdRef.current = payload.activeWorkspace.id;
             setUser(payload.user);
             setActiveWorkspace(payload.activeWorkspace);
             setWorkspaces(payload.workspaces);
             resetLocalWorkspaceUiState();
-            await reloadAllWorkspaceData();
+            await reloadAllWorkspaceData(payload.activeWorkspace.id);
             router.refresh();
             showToast(
               `Đã sẵn sàng với vai trò ${getPersonaConfig(payload.activeWorkspace.persona).name}!`
@@ -960,11 +1260,14 @@ export function StudyFlowWorkspace({
           open={createWorkspaceOpen}
           onClose={() => setCreateWorkspaceOpen(false)}
           onCreated={async (payload) => {
+            activeWorkspaceIdRef.current = payload.workspace.id;
             setActiveWorkspace(payload.workspace);
             setWorkspaces(payload.workspaces);
             resetLocalWorkspaceUiState();
-            await reloadAllWorkspaceData();
-            router.refresh();
+            setMessages([]);
+            setSubjects([]);
+            setMilestones([]);
+            await reloadAllWorkspaceData(payload.workspace.id);
             showToast(
               `Đã tạo & chuyển sang "${payload.workspace.name}" (${getPersonaConfig(payload.workspace.persona).name})!`
             );
@@ -1008,21 +1311,28 @@ export function StudyFlowWorkspace({
             await refreshSchedule();
             showToast(msg);
           }}
+          onFixedBlockAdded={handleFixedBlockAdded}
+          onDeleteFixedBlockOptimistic={handleDeleteFixedBlockOptimistic}
           onWorkspaceUpdated={async (payload) => {
             setActiveWorkspace(payload.workspace);
             setWorkspaces(payload.workspaces);
-            await Promise.all([refreshSchedule(), refreshMilestones()]);
-            router.refresh();
+            await Promise.all([
+              refreshSchedule(payload.workspace.id),
+              refreshMilestones(payload.workspace.id),
+            ]);
             showToast(
               `Đã cập nhật Workspace "${payload.workspace.name}" (${getPersonaConfig(payload.workspace.persona).name}).`
             );
           }}
           onWorkspaceDeleted={async (payload) => {
+            activeWorkspaceIdRef.current = payload.fallbackWorkspace.id;
             setActiveWorkspace(payload.fallbackWorkspace);
             setWorkspaces(payload.workspaces);
             resetLocalWorkspaceUiState();
-            await reloadAllWorkspaceData();
-            router.refresh();
+            setMessages([]);
+            setSubjects([]);
+            setMilestones([]);
+            await reloadAllWorkspaceData(payload.fallbackWorkspace.id);
             showToast(
               `Đã xóa Workspace và chuyển về "${payload.fallbackWorkspace.name}".`
             );
@@ -1037,6 +1347,7 @@ export function StudyFlowWorkspace({
             await refreshSchedule();
             if (msg) showToast(msg);
           }}
+          onDeleteSessionOptimistic={handleDeleteSessionOptimistic}
           onStartFocus={(sess) => setFocusSession(sess)}
         />
 

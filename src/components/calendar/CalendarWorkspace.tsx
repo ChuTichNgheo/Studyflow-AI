@@ -1,17 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import {
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Filter,
+  Loader2,
   Lock,
   Moon,
+  Plus,
   Trash2,
+  X,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { TimeSelect24h } from "@/components/ui/TimeSelect24h";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
+import { apiFetch } from "@/lib/http/api-client";
 import {
   addDaysVN,
   fromVNDateMinutes,
@@ -21,6 +29,7 @@ import {
 } from "@/lib/scheduler/timezone";
 import { Calendar30DayView } from "./Calendar30DayView";
 import {
+  DAY_LABELS_FULL,
   DAY_LABELS_SHORT,
   type FixedBlockDTO,
   type GoalDTO,
@@ -51,6 +60,7 @@ function minutesToTopPx(totalMinutes: number): number {
 }
 
 interface CalendarWorkspaceProps {
+  workspaceId?: string;
   preferences: PreferencesDTO;
   fixedBlocks: FixedBlockDTO[];
   goals: GoalDTO[];
@@ -58,9 +68,12 @@ interface CalendarWorkspaceProps {
   onSelectSession: (session: SessionDTO) => void;
   onQuickToggleSession: (session: SessionDTO) => Promise<void>;
   onDeleteGoal: (goalId: string) => Promise<void>;
+  onFixedBlockAdded?: (block: FixedBlockDTO, msg: string) => void;
+  onDeleteFixedBlockOptimistic?: (block: FixedBlockDTO) => Promise<void>;
 }
 
 export function CalendarWorkspace({
+  workspaceId,
   preferences,
   fixedBlocks,
   goals,
@@ -68,6 +81,8 @@ export function CalendarWorkspace({
   onSelectSession,
   onQuickToggleSession,
   onDeleteGoal,
+  onFixedBlockAdded,
+  onDeleteFixedBlockOptimistic,
 }: CalendarWorkspaceProps) {
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [anchorDate, setAnchorDate] = useState<string>(() =>
@@ -81,7 +96,109 @@ export function CalendarWorkspace({
   const [viewMode, setViewMode] = useState<"week" | "day" | "month30">("week");
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [goalMenuOpen, setGoalMenuOpen] = useState(false);
+  const [pendingDeleteGoal, setPendingDeleteGoal] = useState<GoalDTO | null>(
+    null
+  );
+  const [deletingGoalIds, setDeletingGoalIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Quick Add Fixed/Busy Block directly on Calendar
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [qaTitle, setQaTitle] = useState("");
+  const [qaIsRecurring, setQaIsRecurring] = useState(false);
+  const [qaCategory, setQaCategory] = useState<"class" | "work" | "personal" | "busy_once">("busy_once");
+  const [qaDayOfWeek, setQaDayOfWeek] = useState(1);
+  const [qaDate, setQaDate] = useState(() => getVNDateString(Date.now()));
+  const [qaStartTime, setQaStartTime] = useState("09:00");
+  const [qaEndTime, setQaEndTime] = useState("10:00");
+  const [qaBusy, setQaBusy] = useState(false);
+  const [qaError, setQaError] = useState<string | null>(null);
+
+  // Quick view / delete Fixed Block directly from Calendar
+  const [selectedBlock, setSelectedBlock] = useState<FixedBlockDTO | null>(null);
+  const [pendingDeleteBlock, setPendingDeleteBlock] =
+    useState<FixedBlockDTO | null>(null);
+
+  useEscapeKey(quickAddOpen && !qaBusy, () => setQuickAddOpen(false));
+  useEscapeKey(Boolean(selectedBlock) && !pendingDeleteBlock, () =>
+    setSelectedBlock(null)
+  );
+
+  // Default to readable Day view on mobile viewports (<768px) after mount
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setViewMode("day");
+    }
+  }, []);
+
+  const openQuickAdd = (opts?: {
+    dateStr?: string;
+    dayOfWeek?: number;
+    hour?: number;
+  }) => {
+    const targetDate = opts?.dateStr ?? anchorDate;
+    const dow =
+      opts?.dayOfWeek ??
+      toVNDateParts(fromVNDateMinutes(targetDate, 12 * 60)).dayOfWeek;
+    const startHour =
+      typeof opts?.hour === "number" ? Math.min(22, Math.max(6, opts.hour)) : 9;
+    const endHour = Math.min(23, startHour + 1);
+    setQaTitle("");
+    setQaIsRecurring(false);
+    setQaCategory("busy_once");
+    setQaDate(targetDate);
+    setQaDayOfWeek(dow);
+    setQaStartTime(`${String(startHour).padStart(2, "0")}:00`);
+    setQaEndTime(`${String(endHour).padStart(2, "0")}:00`);
+    setQaError(null);
+    setQuickAddOpen(true);
+  };
+
+  const handleQuickAddSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!qaTitle.trim()) {
+      setQaError("Vui lòng nhập tên lịch học hoặc việc bận.");
+      return;
+    }
+    if (qaEndTime <= qaStartTime) {
+      setQaError("Giờ kết thúc phải lớn hơn giờ bắt đầu.");
+      return;
+    }
+    setQaBusy(true);
+    setQaError(null);
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (workspaceId) headers["x-workspace-id"] = workspaceId;
+
+      const res = await apiFetch<{ item?: FixedBlockDTO }>("/api/fixed-blocks", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          title: qaTitle.trim(),
+          category: qaIsRecurring ? (qaCategory === "busy_once" ? "class" : qaCategory) : "busy_once",
+          isRecurring: qaIsRecurring,
+          dayOfWeek: qaIsRecurring ? qaDayOfWeek : null,
+          specificDate: qaIsRecurring ? null : qaDate,
+          startTime: qaStartTime,
+          endTime: qaEndTime,
+          source: "manual",
+        }),
+        fallbackErrorMessage: "Không thể thêm lịch mới.",
+      });
+      if (res.item && onFixedBlockAdded) {
+        onFixedBlockAdded(res.item, `Đã thêm "${res.item.title}" vào lịch.`);
+      }
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQaError(err instanceof Error ? err.message : "Lỗi khi thêm lịch.");
+    } finally {
+      setQaBusy(false);
+    }
+  };
 
   useEffect(() => {
     const syncNow = () => {
@@ -185,6 +302,18 @@ export function CalendarWorkspace({
           </div>
 
           <div className="flex items-center gap-2">
+            {onFixedBlockAdded && (
+              <button
+                type="button"
+                onClick={() => openQuickAdd()}
+                className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-500"
+                title="Thêm lịch cố định hoặc lịch bận mới"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Thêm lịch</span>
+              </button>
+            )}
+
             {/* Compact Goal Filter Dropdown */}
             {goals.length > 0 && (
               <div className="relative">
@@ -268,11 +397,17 @@ export function CalendarWorkspace({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void onDeleteGoal(goal.id)}
+                                disabled={deletingGoalIds.has(goal.id)}
+                                onClick={() => setPendingDeleteGoal(goal)}
                                 title={`Xóa "${goal.title}"`}
-                                className="rounded p-1 text-[var(--muted-foreground)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
+                                aria-label={`Xóa mục tiêu ${goal.title}`}
+                                className="rounded p-1 text-[var(--muted-foreground)] hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-rose-950/50"
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
+                                {deletingGoalIds.has(goal.id) ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-500" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                )}
                               </button>
                             </div>
                           );
@@ -452,12 +587,28 @@ export function CalendarWorkspace({
                       isToday ? "bg-blue-50/15 dark:bg-blue-950/10" : ""
                     }`}
                   >
-                    {/* Horizontal hour lines */}
+                    {/* Horizontal hour lines (click empty slot to quick-add) */}
                     {HOURS.map((hour) => (
-                      <div
+                      <button
                         key={hour}
+                        type="button"
+                        onClick={() => {
+                          if (onFixedBlockAdded) {
+                            openQuickAdd({ dateStr, dayOfWeek: dow, hour });
+                          }
+                        }}
                         style={{ height: HOUR_HEIGHT }}
-                        className="border-b border-slate-100 dark:border-slate-800/60"
+                        title={
+                          onFixedBlockAdded
+                            ? `Bấm để thêm lịch lúc ${String(hour).padStart(2, "0")}:00 (${dateStr})`
+                            : undefined
+                        }
+                        aria-label={`Thêm lịch lúc ${String(hour).padStart(2, "0")}:00 ngày ${dateStr}`}
+                        className={`block w-full border-b border-slate-100 text-left transition dark:border-slate-800/60 ${
+                          onFixedBlockAdded
+                            ? "cursor-pointer hover:bg-[var(--accent-soft)]/50"
+                            : ""
+                        }`}
                       />
                     ))}
 
@@ -494,10 +645,15 @@ export function CalendarWorkspace({
                       const isOnce = !block.isRecurring || block.category === "busy_once";
 
                       return (
-                        <div
+                        <button
                           key={block.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedBlock(block);
+                          }}
                           style={{ top, height }}
-                          className={`absolute inset-x-1 z-10 overflow-hidden rounded-lg border px-2 py-1 text-[11px] ${
+                          className={`absolute inset-x-1 z-10 overflow-hidden rounded-lg border px-2 py-1 text-left text-[11px] transition hover:z-20 hover:shadow-sm ${
                             isOnce
                               ? "border-amber-300/90 bg-amber-100/85 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
                               : "border-slate-300/90 bg-slate-200/80 text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200"
@@ -512,7 +668,7 @@ export function CalendarWorkspace({
                               {block.startTime}–{block.endTime}
                             </p>
                           )}
-                        </div>
+                        </button>
                       );
                     })}
 
@@ -600,6 +756,279 @@ export function CalendarWorkspace({
         </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteGoal)}
+        title="Xóa mục tiêu?"
+        description={
+          pendingDeleteGoal
+            ? `Xóa mục tiêu "${pendingDeleteGoal.title}" cùng toàn bộ các phiên học liên quan trên lịch? Hành động này không thể hoàn tác.`
+            : ""
+        }
+        confirmLabel="Xóa mục tiêu"
+        onConfirm={async () => {
+          const target = pendingDeleteGoal;
+          if (!target || deletingGoalIds.has(target.id)) return;
+          setPendingDeleteGoal(null);
+          setGoalMenuOpen(false);
+          if (selectedGoalId === target.id) setSelectedGoalId(null);
+          setDeletingGoalIds((prev) => new Set(prev).add(target.id));
+          try {
+            await onDeleteGoal(target.id);
+          } finally {
+            setDeletingGoalIds((prev) => {
+              const next = new Set(prev);
+              next.delete(target.id);
+              return next;
+            });
+          }
+        }}
+        onCancel={() => setPendingDeleteGoal(null)}
+      />
+
+      {/* Quick Add Fixed / Busy Event Modal directly on Calendar */}
+      {quickAddOpen && (
+        <div
+          onClick={() => {
+            if (!qaBusy) setQuickAddOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-xs"
+        >
+          <form
+            onSubmit={handleQuickAddSubmit}
+            onClick={(e) => e.stopPropagation()}
+            noValidate
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-[var(--accent-text)]" />
+                <h3 className="text-sm font-bold">Thêm lịch cố định / lịch bận</h3>
+              </div>
+              <button
+                type="button"
+                disabled={qaBusy}
+                onClick={() => setQuickAddOpen(false)}
+                aria-label="Đóng hộp thoại thêm lịch"
+                className="rounded-lg p-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 p-5 text-xs">
+              {qaError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
+                  {qaError}
+                </div>
+              )}
+
+              <label className="block space-y-1">
+                <span className="font-semibold">Tên sự kiện / Lịch học *</span>
+                <input
+                  type="text"
+                  autoFocus
+                  value={qaTitle}
+                  onChange={(e) => {
+                    setQaTitle(e.target.value);
+                    if (qaError) setQaError(null);
+                  }}
+                  placeholder="VD: Họp nhóm đồ án / Học Cơ sở dữ liệu"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="font-semibold">Loại lịch</span>
+                  <select
+                    value={qaIsRecurring ? "recurring" : "once"}
+                    onChange={(e) =>
+                      setQaIsRecurring(e.target.value === "recurring")
+                    }
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-xs"
+                  >
+                    <option value="once">1 ngày cụ thể</option>
+                    <option value="recurring">Lặp hằng tuần</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="font-semibold">
+                    {qaIsRecurring ? "Nhóm" : "Ngày"}
+                  </span>
+                  {qaIsRecurring ? (
+                    <select
+                      value={qaCategory === "busy_once" ? "class" : qaCategory}
+                      onChange={(e) =>
+                        setQaCategory(
+                          e.target.value as "class" | "work" | "personal"
+                        )
+                      }
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-xs"
+                    >
+                      <option value="class">Học trên lớp / Cố định</option>
+                      <option value="work">Công việc / Làm thêm</option>
+                      <option value="personal">Cá nhân</option>
+                    </select>
+                  ) : (
+                    <input
+                      type="date"
+                      value={qaDate}
+                      onChange={(e) => setQaDate(e.target.value)}
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-xs"
+                    />
+                  )}
+                </label>
+              </div>
+
+              {qaIsRecurring && (
+                <label className="block space-y-1">
+                  <span className="font-semibold">Thứ trong tuần</span>
+                  <select
+                    value={qaDayOfWeek}
+                    onChange={(e) => setQaDayOfWeek(Number(e.target.value))}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-xs"
+                  >
+                    {DAY_LABELS_FULL.map((label, idx) => (
+                      <option key={label} value={idx}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="font-semibold">Giờ bắt đầu (24h)</span>
+                  <TimeSelect24h
+                    value={qaStartTime}
+                    onChange={(val) => {
+                      setQaStartTime(val);
+                      if (qaError) setQaError(null);
+                    }}
+                    ariaLabel="Giờ bắt đầu (24h)"
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 font-mono text-xs"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-semibold">Giờ kết thúc (24h)</span>
+                  <TimeSelect24h
+                    value={qaEndTime}
+                    onChange={(val) => {
+                      setQaEndTime(val);
+                      if (qaError) setQaError(null);
+                    }}
+                    ariaLabel="Giờ kết thúc (24h)"
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 font-mono text-xs"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[var(--border)] px-5 py-3">
+              <button
+                type="button"
+                disabled={qaBusy}
+                onClick={() => setQuickAddOpen(false)}
+                className="rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={qaBusy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-teal-600 dark:hover:bg-teal-500"
+              >
+                {qaBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Lưu vào lịch
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Quick Detail & Delete Fixed Block directly from Calendar */}
+      {selectedBlock && (
+        <div
+          onClick={() => setSelectedBlock(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/55 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 text-[var(--foreground)] shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--muted)] px-2 py-0.5 text-[10px] font-bold text-[var(--muted-foreground)]">
+                  <Lock className="h-2.5 w-2.5" />
+                  {selectedBlock.isRecurring ? "Lịch cố định hằng tuần" : "Lịch bận 1 lần"}
+                </span>
+                <h3 className="mt-1.5 text-sm font-bold">{selectedBlock.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedBlock(null)}
+                aria-label="Đóng chi tiết khung giờ"
+                className="rounded-lg p-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="mt-2 font-mono text-xs text-[var(--muted-foreground)]">
+              {selectedBlock.isRecurring
+                ? DAY_LABELS_FULL[selectedBlock.dayOfWeek ?? 1]
+                : `Ngày ${selectedBlock.specificDate}`}{" "}
+              · {selectedBlock.startTime}–{selectedBlock.endTime}
+            </p>
+
+            <div className="mt-4 flex justify-end gap-2 border-t border-[var(--border)] pt-3">
+              <button
+                type="button"
+                onClick={() => setSelectedBlock(null)}
+                className="rounded-xl px-3 py-1.5 text-xs font-semibold text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+              >
+                Đóng
+              </button>
+              {onDeleteFixedBlockOptimistic && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedBlock;
+                    setSelectedBlock(null);
+                    setPendingDeleteBlock(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Xóa khung giờ
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteBlock)}
+        title="Xóa khung giờ cố định?"
+        description={
+          pendingDeleteBlock
+            ? `Bạn có chắc muốn xóa "${pendingDeleteBlock.title}" (${pendingDeleteBlock.startTime}–${pendingDeleteBlock.endTime}) khỏi lịch?`
+            : ""
+        }
+        confirmLabel="Xóa khung giờ"
+        onConfirm={async () => {
+          const target = pendingDeleteBlock;
+          setPendingDeleteBlock(null);
+          if (target && onDeleteFixedBlockOptimistic) {
+            await onDeleteFixedBlockOptimistic(target).catch(() => {});
+          }
+        }}
+        onCancel={() => setPendingDeleteBlock(null)}
+      />
     </div>
   );
 }

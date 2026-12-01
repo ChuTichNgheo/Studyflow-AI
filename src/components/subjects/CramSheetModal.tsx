@@ -12,6 +12,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import type { CramSheetResult } from "@/lib/ai/cram-sheet";
 import { apiFetch } from "@/lib/http/api-client";
 
@@ -36,6 +37,8 @@ export function CramSheetModal({
 }: CramSheetModalProps) {
   const [saving, setSaving] = useState(false);
   const [savedId, setSavedId] = useState<string | null>(null);
+
+  useEscapeKey(open && !saving, onClose);
 
   if (!open) return null;
 

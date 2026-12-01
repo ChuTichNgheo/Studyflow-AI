@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Check, Loader2, Plus, X } from "lucide-react";
 import { PersonaIcon } from "@/components/persona/PersonaProvider";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import {
   COMMON_TIMEZONES,
   getPersonaConfig,
@@ -41,6 +42,8 @@ export function CreateWorkspaceModal({
   const [timezone, setTimezone] = useState("Asia/Ho_Chi_Minh");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEscapeKey(open && !saving, onClose);
 
   if (!open) return null;
 

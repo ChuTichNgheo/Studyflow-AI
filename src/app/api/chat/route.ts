@@ -29,11 +29,13 @@ import {
 import { listFixedBlocksByWorkspace } from "@/server/repositories/fixed-blocks.repository";
 import { listGoalsByWorkspace } from "@/server/repositories/goals.repository";
 import { getOrCreatePreferencesForWorkspace } from "@/server/repositories/preferences.repository";
+import { listSubjectsWithItemsByWorkspace } from "@/server/repositories/subjects.repository";
 import {
   extractAiSdkUsage,
   recordAuxiliaryAiUsage,
   runGuardedAiExecution,
 } from "@/server/services/ai-guard.service";
+import { getScheduleSnapshotForWorkspace } from "@/server/services/schedule.service";
 
 const ROUTE = "/api/chat";
 
@@ -275,6 +277,16 @@ export async function POST(request: Request) {
         }
       );
 
+      const scheduleMutated = Boolean(autoPlan);
+      const [scheduleSnapshot, subjectsSnapshot] = await Promise.all([
+        scheduleMutated
+          ? getScheduleSnapshotForWorkspace(pgDb, ctx).catch(() => null)
+          : Promise.resolve(null),
+        listSubjectsWithItemsByWorkspace(pgDb, ctx.workspaceId).catch(
+          () => null
+        ),
+      ]);
+
       logEvent({
         level: "info",
         requestId,
@@ -292,8 +304,10 @@ export async function POST(request: Request) {
           userMessage: toChatMessageDTO(userMsgRow),
           assistantMessage: toChatMessageDTO(assistantMsgRow),
           usedModelId: saved.usedModelId,
-          scheduleMutated: Boolean(autoPlan),
+          scheduleMutated,
           subjectsMutated: true,
+          ...(scheduleSnapshot ? { scheduleSnapshot } : {}),
+          ...(subjectsSnapshot ? { subjects: subjectsSnapshot } : {}),
         },
         {
           requestId,
@@ -491,6 +505,17 @@ Hãy viết câu trả lời tiếng Việt ngắn gọn (3–5 dòng), rõ ràn
         t.toolName === "generateSubjectCramSheet"
     );
 
+    const [scheduleSnapshot, subjectsSnapshot] = await Promise.all([
+      scheduleMutated
+        ? getScheduleSnapshotForWorkspace(pgDb, ctx).catch(() => null)
+        : Promise.resolve(null),
+      subjectsMutated
+        ? listSubjectsWithItemsByWorkspace(pgDb, ctx.workspaceId).catch(
+            () => null
+          )
+        : Promise.resolve(null),
+    ]);
+
     logEvent({
       level: "info",
       requestId,
@@ -511,6 +536,8 @@ Hãy viết câu trả lời tiếng Việt ngắn gọn (3–5 dòng), rõ ràn
         keySource: guardedStep1.keySource,
         scheduleMutated,
         subjectsMutated,
+        ...(scheduleSnapshot ? { scheduleSnapshot } : {}),
+        ...(subjectsSnapshot ? { subjects: subjectsSnapshot } : {}),
       },
       {
         requestId,

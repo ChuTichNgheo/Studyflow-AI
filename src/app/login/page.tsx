@@ -66,7 +66,7 @@ export default async function LoginPage({
         </div>
 
         <p className="text-center text-[11px] text-[var(--muted-foreground)] lg:text-left">
-          {BRAND_CONFIG.appName} · Kiến trúc lai Hybrid AI + Deterministic Scheduler
+          {BRAND_CONFIG.appName} · Trợ lý AI điều phối lịch trình thông minh 0% trùng
         </p>
       </section>
 
@@ -75,7 +75,7 @@ export default async function LoginPage({
         <div className="max-w-lg">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1 text-[11px] font-semibold text-[var(--muted-foreground)]">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            Zero-Conflict Scheduling · Multi-Persona SaaS
+            Xếp lịch 0% trùng · Thích ứng theo vai trò
           </span>
 
           <h2 className="mt-5 text-3xl font-extrabold leading-tight tracking-tight text-[var(--foreground)] xl:text-4xl">
@@ -161,10 +161,10 @@ export default async function LoginPage({
           </div>
           <div>
             <p className="font-mono text-sm font-bold tabular-nums text-[var(--foreground)]">
-              QR Proof
+              CV &amp; Mã QR
             </p>
             <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
-              Hồ sơ xác thực /p/slug
+              Hồ sơ minh chứng trực tuyến
             </p>
           </div>
         </div>
