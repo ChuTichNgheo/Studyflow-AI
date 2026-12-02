@@ -8,6 +8,7 @@ import {
   Check,
   Flame,
   ImagePlus,
+  LayoutDashboard,
   MessageSquareText,
   Monitor,
   Moon,
@@ -36,7 +37,7 @@ interface CommandPaletteProps {
   activeWorkspace: WorkspaceSummaryDTO;
   workspaces: WorkspaceSummaryDTO[];
   maxWorkspaces: number;
-  onNavigateTab: (tab: PersonaTabKey | "chat") => void;
+  onNavigateTab: (tab: PersonaTabKey | "overview" | "chat") => void;
   onToggleChatSidebar?: () => void;
   chatSidebarOpen?: boolean;
   onOpenReschedule: () => void;
@@ -93,6 +94,15 @@ export function CommandPalette({
 
   const items = useMemo<PaletteItem[]>(() => {
     const list: PaletteItem[] = [
+      {
+        id: "nav-overview",
+        group: "Điều hướng",
+        label: "Tổng quan (Overview Dashboard)",
+        subtitle: "Xem nhanh tải tuần, chỉ số tiến độ và tâm điểm Focus",
+        keywords: "tong quan overview dashboard bento kpi hom nay",
+        icon: <LayoutDashboard className="h-4 w-4" />,
+        onSelect: () => onNavigateTab("overview"),
+      },
       {
         id: "nav-chat",
         group: "Điều hướng",

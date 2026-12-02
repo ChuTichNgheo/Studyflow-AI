@@ -26,6 +26,7 @@ import {
 import { usePersona } from "@/components/persona/PersonaProvider";
 import type { LightboxPhotoPayload } from "@/components/subjects/SubjectsWorkspace";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ProgressiveBlur } from "@/components/ui/ProgressiveBlur";
 import { ApiClientError, apiFetch } from "@/lib/http/api-client";
 import type {
   ChatMessageDTO,
@@ -408,8 +409,15 @@ export function ChatPanel({
         </div>
       </div>
 
-      {/* Messages Feed */}
-      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+      {/* Messages Feed with subtle Progressive Blur scroll feathers */}
+      <div className="relative min-h-0 flex-1">
+        <ProgressiveBlur
+          direction="top"
+          maxBlurPx={6}
+          tintColor="var(--card)"
+          className="absolute inset-x-0 top-0 z-10 h-6"
+        />
+        <div className="h-full space-y-4 overflow-y-auto px-4 py-5">
         {loadingHistory && messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 py-10 text-xs text-[var(--muted-foreground)]">
             <Loader2 className="h-5 w-5 animate-spin text-[var(--accent-text)]" />
@@ -543,6 +551,13 @@ export function ChatPanel({
         )}
 
         <div ref={bottomRef} />
+        </div>
+        <ProgressiveBlur
+          direction="bottom"
+          maxBlurPx={6}
+          tintColor="var(--card)"
+          className="absolute inset-x-0 bottom-0 z-10 h-6"
+        />
       </div>
 
       {/* Zero-Friction Input Composer (Camera OCR & Voice 1-tap always visible) */}

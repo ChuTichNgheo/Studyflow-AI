@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { usePersona } from "@/components/persona/PersonaProvider";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ProgressiveBlur } from "@/components/ui/ProgressiveBlur";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { apiFetch } from "@/lib/http/api-client";
 import { toVNDateParts } from "@/lib/scheduler/timezone";
@@ -712,18 +713,29 @@ export function SubjectsWorkspace({
                 capturedAt: item.capturedAt,
               })
             }
-            className="relative h-44 w-full overflow-hidden bg-slate-100 dark:bg-slate-950"
+            className="relative h-48 w-full overflow-hidden bg-slate-100 text-left dark:bg-slate-950"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={item.imagePath}
               alt={item.title}
-              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+              className="h-full w-full object-cover transition duration-500 ease-out group-hover:scale-105"
             />
-            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-slate-950/75 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur-xs">
-              <Maximize2 className="h-3 w-3" />
-              Phóng to
-            </span>
+            <ProgressiveBlur
+              direction="bottom"
+              maxBlurPx={10}
+              tintColor="rgba(9, 9, 11, 0.65)"
+              className="absolute inset-x-0 bottom-0 h-20"
+            />
+            <div className="absolute inset-x-2.5 bottom-2 z-10 flex items-center justify-between gap-2">
+              <span className="truncate font-mono text-[10px] font-semibold text-white/90 drop-shadow-xs">
+                {dateInfo.dateStr}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-zinc-950/65 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md">
+                <Maximize2 className="h-3 w-3" />
+                Phóng to
+              </span>
+            </div>
           </button>
         )}
 

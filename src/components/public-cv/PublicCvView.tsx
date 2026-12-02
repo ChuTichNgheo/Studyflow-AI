@@ -14,6 +14,7 @@ import {
   FileText,
   Flame,
   Lock,
+  Maximize2,
   Printer,
   QrCode,
   ShieldCheck,
@@ -21,6 +22,8 @@ import {
   X,
 } from "lucide-react";
 import { ThemeToggleButton } from "@/components/theme/ThemeToggleButton";
+import { ProgressiveBlur } from "@/components/ui/ProgressiveBlur";
+import { SegmentedArcGauge } from "@/components/ui/SegmentedArcGauge";
 import { BRAND_CONFIG } from "@/config/brand";
 import { getPersonaConfig } from "@/config/personas";
 import type {
@@ -57,7 +60,7 @@ const THEME_STYLES: Record<
     sheetBg:
       "bg-white border-[#e5e5e0] shadow-lg shadow-black/[0.03] dark:bg-[#111114] dark:border-white/[0.08] dark:shadow-black/40",
     heroClass:
-      "bg-zinc-950 text-zinc-50 border-b border-white/[0.08]",
+      "atmospheric-hero border-b border-white/[0.1] print:bg-zinc-950",
     heroText: "text-white",
     heroSubtext: "text-zinc-300",
     verifiedBadge:
@@ -179,10 +182,18 @@ export function PublicCvView({
 
   return (
     <div
-      className={`min-h-screen ${style.pageBg} px-3 py-6 text-[var(--foreground)] sm:px-6 print:bg-white print:p-0`}
+      className={`relative min-h-screen ${style.pageBg} px-3 py-6 text-[var(--foreground)] sm:px-6 print:bg-white print:p-0`}
     >
-      {/* Floating Editorial Action Bar (Hidden in PDF Print) */}
-      <div className="mx-auto mb-5 flex max-w-5xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)]/90 px-4 py-2.5 shadow-xs backdrop-blur-md print:hidden">
+      {/* Top Viewport Progressive Blur Curtain behind Floating Bar */}
+      <ProgressiveBlur
+        direction="top"
+        maxBlurPx={10}
+        tintColor="var(--background)"
+        className="fixed inset-x-0 top-0 z-20 h-20"
+      />
+
+      {/* Sticky Floating Editorial Action Bar (Hidden in PDF Print) */}
+      <div className="sticky top-3 z-30 mx-auto mb-5 flex max-w-5xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)]/82 px-4 py-2.5 shadow-sm backdrop-blur-md print:hidden">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
             <ShieldCheck className="h-3.5 w-3.5" />
@@ -334,9 +345,9 @@ export function PublicCvView({
             <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-6 lg:grid-cols-12">
               {portfolio.academicSummary && (
                 <>
-                  {/* Hero Bento Tile: GPA 4.0 */}
+                  {/* Hero Bento Tile: GPA 4.0 with Segmented Arc Gauge */}
                   <div
-                    className={`flex flex-col justify-between rounded-2xl border p-5 sm:col-span-6 lg:col-span-5 ${style.cardSurface}`}
+                    className={`bento-tile flex flex-col justify-between rounded-2xl p-5 sm:col-span-6 lg:col-span-5 ${style.cardSurface}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
@@ -349,35 +360,28 @@ export function PublicCvView({
                       </span>
                     </div>
 
-                    <div className="mt-3 flex items-baseline gap-1.5">
-                      <span
-                        className={`font-mono text-4xl font-extrabold tracking-tight tabular-nums ${style.accentNum}`}
-                      >
-                        {portfolio.academicSummary.cumulativeGpa4 !== null
-                          ? portfolio.academicSummary.cumulativeGpa4.toFixed(2)
-                          : "—"}
-                      </span>
-                      <span className="font-mono text-sm font-semibold text-zinc-400">
-                        / 4.00
-                      </span>
+                    <div className="my-2">
+                      <SegmentedArcGauge
+                        percent={gpaRatio}
+                        valueLabel={
+                          portfolio.academicSummary.cumulativeGpa4 !== null
+                            ? portfolio.academicSummary.cumulativeGpa4.toFixed(2)
+                            : "—"
+                        }
+                        sublabel="/ 4.00 GPA tích lũy"
+                        tone={portfolio.theme === "minimal" ? "zinc" : "teal"}
+                        className="w-full max-w-[200px]"
+                      />
                     </div>
 
-                    <div className="mt-4">
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200/80 dark:bg-white/10">
-                        <div
-                          className={`h-full rounded-full ${style.progressBar}`}
-                          style={{ width: `${gpaRatio}%` }}
-                        />
-                      </div>
-                      <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                        Tính toán tự động từ bảng điểm đã xác thực
-                      </p>
-                    </div>
+                    <p className="text-center text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Tính toán tự động từ bảng điểm đã xác thực
+                    </p>
                   </div>
 
                   {/* Secondary Bento Tile: Credits */}
                   <div
-                    className={`flex flex-col justify-between rounded-2xl border p-5 sm:col-span-3 lg:col-span-3 ${style.cardSurface}`}
+                    className={`bento-tile flex flex-col justify-between rounded-2xl p-5 sm:col-span-3 lg:col-span-3 ${style.cardSurface}`}
                   >
                     <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                       Tín chỉ Tích lũy
@@ -405,7 +409,7 @@ export function PublicCvView({
 
                   {/* Secondary Bento Tile: ĐRL & PVCĐ */}
                   <div
-                    className={`flex flex-col justify-between rounded-2xl border p-5 sm:col-span-3 lg:col-span-4 ${style.cardSurface}`}
+                    className={`bento-tile flex flex-col justify-between rounded-2xl p-5 sm:col-span-3 lg:col-span-4 ${style.cardSurface}`}
                   >
                     <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                       ĐRL & PVCĐ
@@ -434,54 +438,88 @@ export function PublicCvView({
               {/* Proof-of-Work Focus Bento Banner */}
               {portfolio.studyStats && (
                 <div
-                  className={`flex flex-col justify-between gap-4 rounded-2xl border p-5 sm:flex-row sm:items-center ${
-                    portfolio.academicSummary
-                      ? "sm:col-span-6 lg:col-span-12"
-                      : "sm:col-span-6 lg:col-span-12"
-                  } ${style.cardSurface}`}
+                  className={`bento-tile flex flex-col justify-between gap-4 rounded-2xl p-5 sm:col-span-6 lg:col-span-12 ${style.cardSurface}`}
                 >
-                  <div>
-                    <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                      <Flame className="h-3.5 w-3.5 text-orange-500" />
-                      Nhịp Tập trung Thực tế (Proof of Work)
-                    </p>
-                    <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                      Ghi nhận từ các phiên hoàn thành thực tế trên hệ thống lịch 0% trùng
-                    </p>
+                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                    <div>
+                      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                        <Flame className="h-3.5 w-3.5 text-orange-500" />
+                        Nhịp Tập trung Thực tế (Proof of Work)
+                      </p>
+                      <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                        Ghi nhận từ các phiên hoàn thành thực tế trên hệ thống lịch 0% trùng
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-6">
+                      <div>
+                        <p className="font-mono text-2xl font-extrabold tabular-nums text-zinc-900 dark:text-white">
+                          {portfolio.studyStats.totalFocusHours}
+                          <span className="ml-1 text-xs font-semibold text-zinc-400">
+                            giờ
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Tổng giờ tập trung
+                        </p>
+                      </div>
+                      <div className="h-8 w-px bg-zinc-200 dark:bg-white/10" />
+                      <div>
+                        <p className="font-mono text-2xl font-extrabold tabular-nums text-zinc-900 dark:text-white">
+                          {portfolio.studyStats.completedSessions}
+                        </p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Phiên hoàn tất
+                        </p>
+                      </div>
+                      <div className="h-8 w-px bg-zinc-200 dark:bg-white/10" />
+                      <div>
+                        <p className="font-mono text-2xl font-extrabold tabular-nums text-zinc-900 dark:text-white">
+                          {portfolio.studyStats.activeDaysLast30d}
+                          <span className="text-xs font-semibold text-zinc-400">
+                            /30
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Ngày duy trì nhịp
+                        </p>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-6">
-                    <div>
-                      <p className="font-mono text-2xl font-extrabold tabular-nums text-zinc-900 dark:text-white">
-                        {portfolio.studyStats.totalFocusHours}
-                        <span className="ml-1 text-xs font-semibold text-zinc-400">
-                          giờ
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                        Tổng giờ tập trung
-                      </p>
+                  {/* 30-Day Cadence Micro-Visualization Strip */}
+                  <div className="space-y-1.5 border-t border-[var(--border)]/70 pt-3">
+                    <div className="flex items-center justify-between text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+                      <span>Mật độ duy trì 30 ngày gần nhất</span>
+                      <span className="font-mono tabular-nums">
+                        {Math.min(
+                          100,
+                          Math.round(
+                            (portfolio.studyStats.activeDaysLast30d / 30) * 100
+                          )
+                        )}
+                        % nhịp đều
+                      </span>
                     </div>
-                    <div className="h-8 w-px bg-zinc-200 dark:bg-white/10" />
-                    <div>
-                      <p className="font-mono text-2xl font-extrabold tabular-nums text-zinc-900 dark:text-white">
-                        {portfolio.studyStats.completedSessions}
-                      </p>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                        Phiên hoàn tất
-                      </p>
-                    </div>
-                    <div className="h-8 w-px bg-zinc-200 dark:bg-white/10" />
-                    <div>
-                      <p className="font-mono text-2xl font-extrabold tabular-nums text-zinc-900 dark:text-white">
-                        {portfolio.studyStats.activeDaysLast30d}
-                        <span className="text-xs font-semibold text-zinc-400">
-                          /30
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                        Ngày duy trì nhịp
-                      </p>
+                    <div
+                      className="grid gap-1"
+                      style={{ gridTemplateColumns: "repeat(30, minmax(0, 1fr))" }}
+                      aria-hidden="true"
+                    >
+                      {Array.from({ length: 30 }).map((_, slotIdx) => {
+                        const active =
+                          slotIdx < portfolio.studyStats!.activeDaysLast30d;
+                        return (
+                          <span
+                            key={slotIdx}
+                            className={`h-2 rounded-[3px] transition-colors ${
+                              active
+                                ? style.progressBar
+                                : "bg-zinc-200/80 dark:bg-white/10"
+                            }`}
+                          />
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -622,76 +660,133 @@ export function PublicCvView({
                 </h2>
 
                 <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {portfolio.proofs.map((proof, idx) => (
-                    <div
-                      key={proof.proofToken}
-                      className={`group overflow-hidden rounded-2xl border transition hover:border-teal-500/50 ${style.cardSurface} ${
-                        idx === 0 && portfolio.proofs.length >= 4
-                          ? "sm:col-span-2 lg:col-span-2"
-                          : ""
-                      }`}
-                    >
-                      {proof.contentType === "image/webp" ? (
-                        <button
-                          type="button"
-                          onClick={() => setLightboxProof(proof)}
-                          className={`relative block w-full overflow-hidden bg-zinc-100 text-left dark:bg-zinc-900 ${
-                            idx === 0 && portfolio.proofs.length >= 4
-                              ? "h-52"
-                              : "h-44"
-                          }`}
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={proof.imageUrl}
-                            alt={proof.title}
-                            loading="lazy"
-                            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                          />
-                          {proof.scoreValue && (
-                            <span className="absolute right-2.5 top-2.5 rounded-lg border border-white/20 bg-zinc-950/80 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300 backdrop-blur-xs">
-                              {proof.scoreValue}
-                            </span>
-                          )}
-                        </button>
-                      ) : (
-                        <a
-                          href={proof.imageUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex h-44 w-full flex-col items-center justify-center gap-2 bg-zinc-100/70 text-zinc-600 transition hover:bg-zinc-100 dark:bg-zinc-900 dark:text-zinc-300"
-                        >
-                          <FileText className="h-8 w-8 text-teal-700 dark:text-teal-400" />
-                          <span className="text-xs font-semibold">
-                            Xem tài liệu PDF minh chứng
-                          </span>
-                        </a>
-                      )}
+                  {portfolio.proofs.map((proof, idx) => {
+                    const isFeatured = idx === 0 && portfolio.proofs.length >= 4;
+                    const isImageProof = proof.contentType === "image/webp";
 
-                      <div className="p-3.5">
-                        <p className="line-clamp-2 text-xs font-bold text-zinc-900 dark:text-white">
-                          {proof.title}
-                        </p>
-                        <p className="mt-1 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                          {proof.subjectName} · {proof.capturedDate}
-                        </p>
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-md border border-zinc-200/80 bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-700 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300">
-                            {PROOF_CATEGORY_LABELS[proof.category] ??
-                              proof.category}
-                          </span>
-                          {proof.tags.slice(0, 2).map((tag) => (
-                            <span
-                              key={tag}
-                              className={`rounded-md border px-2 py-0.5 text-[10px] font-medium ${style.scoreBadge}`}
+                    return (
+                      <div
+                        key={proof.proofToken}
+                        className={`bento-tile group overflow-hidden rounded-2xl transition hover:border-teal-500/50 ${style.cardSurface} ${
+                          isFeatured ? "sm:col-span-2 lg:col-span-2" : ""
+                        }`}
+                      >
+                        {isImageProof ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setLightboxProof(proof)}
+                              className={`relative block w-full overflow-hidden bg-zinc-900 text-left ${
+                                isFeatured ? "h-64 sm:h-72" : "h-64"
+                              } print:h-44`}
                             >
-                              #{tag}
-                            </span>
-                          ))}
-                        </div>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={proof.imageUrl}
+                                alt={proof.title}
+                                loading="lazy"
+                                className="h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.04]"
+                              />
+
+                              {/* Top badges */}
+                              <div className="absolute inset-x-3 top-3 flex items-center justify-between gap-2 print:hidden">
+                                <span className="inline-flex items-center rounded-full border border-white/20 bg-zinc-950/60 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-100 backdrop-blur-md">
+                                  {PROOF_CATEGORY_LABELS[proof.category] ??
+                                    proof.category}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  {proof.scoreValue && (
+                                    <span className="rounded-full border border-emerald-400/35 bg-zinc-950/75 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300 backdrop-blur-md">
+                                      {proof.scoreValue}
+                                    </span>
+                                  )}
+                                  <span className="flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-zinc-950/60 text-white opacity-0 backdrop-blur-md transition group-hover:opacity-100">
+                                    <Maximize2 className="h-3 w-3" />
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Signature Progressive Blur Bottom Caption Band */}
+                              <ProgressiveBlur
+                                direction="bottom"
+                                maxBlurPx={14}
+                                tintColor="rgba(9, 9, 11, 0.82)"
+                                className="absolute inset-x-0 bottom-0 h-36"
+                              />
+                              <div className="absolute inset-x-0 bottom-0 z-10 p-3.5 text-white print:hidden">
+                                <p className="line-clamp-2 text-xs font-bold leading-snug text-white drop-shadow-xs">
+                                  {proof.title}
+                                </p>
+                                <p className="mt-1 font-mono text-[10px] text-zinc-200/90">
+                                  {proof.subjectName} · {proof.capturedDate}
+                                </p>
+                                {proof.tags.length > 0 && (
+                                  <div className="mt-2 flex flex-wrap items-center gap-1">
+                                    {proof.tags.slice(0, 2).map((tag) => (
+                                      <span
+                                        key={tag}
+                                        className="rounded-md border border-white/20 bg-white/12 px-1.5 py-0.5 text-[10px] font-medium text-white/95 backdrop-blur-xs"
+                                      >
+                                        #{tag}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </button>
+
+                            {/* Print-only crisp caption for A4 PDF export */}
+                            <div className="hidden p-3.5 print:block">
+                              <p className="line-clamp-2 text-xs font-bold text-zinc-900">
+                                {proof.title}
+                              </p>
+                              <p className="mt-1 font-mono text-[11px] text-zinc-600">
+                                {proof.subjectName} · {proof.capturedDate}
+                                {proof.scoreValue ? ` · ${proof.scoreValue}` : ""}
+                              </p>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <a
+                              href={proof.imageUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex h-40 w-full flex-col items-center justify-center gap-2 bg-zinc-100/70 text-zinc-600 transition hover:bg-zinc-100 dark:bg-zinc-900 dark:text-zinc-300"
+                            >
+                              <FileText className="h-8 w-8 text-teal-700 dark:text-teal-400" />
+                              <span className="text-xs font-semibold">
+                                Xem tài liệu PDF minh chứng
+                              </span>
+                            </a>
+
+                            <div className="p-3.5">
+                              <p className="line-clamp-2 text-xs font-bold text-zinc-900 dark:text-white">
+                                {proof.title}
+                              </p>
+                              <p className="mt-1 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                                {proof.subjectName} · {proof.capturedDate}
+                              </p>
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <span className="rounded-md border border-zinc-200/80 bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-700 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300">
+                                  {PROOF_CATEGORY_LABELS[proof.category] ??
+                                    proof.category}
+                                </span>
+                                {proof.tags.slice(0, 2).map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className={`rounded-md border px-2 py-0.5 text-[10px] font-medium ${style.scoreBadge}`}
+                                  >
+                                    #{tag}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          </>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             )}

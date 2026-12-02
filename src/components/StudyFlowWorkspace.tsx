@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Flame,
   ImagePlus,
+  LayoutDashboard,
   MessageSquareText,
   PanelLeft,
   Search,
@@ -22,6 +24,7 @@ import { SessionDetailModal } from "@/components/calendar/SessionDetailModal";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { TimetableUploadModal } from "@/components/chat/TimetableUploadModal";
 import { FocusSessionModal } from "@/components/focus/FocusSessionModal";
+import { OverviewWorkspace } from "@/components/overview/OverviewWorkspace";
 import { PersonaIcon, PersonaProvider } from "@/components/persona/PersonaProvider";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import {
@@ -40,6 +43,7 @@ import {
   type LightboxPhotoPayload,
 } from "@/components/subjects/SubjectsWorkspace";
 import { ThemeToggleButton } from "@/components/theme/ThemeToggleButton";
+import { ProgressiveBlur } from "@/components/ui/ProgressiveBlur";
 import { CommandPalette } from "@/components/workspace/CommandPalette";
 import { CreateWorkspaceModal } from "@/components/workspace/CreateWorkspaceModal";
 import { OnboardingModal } from "@/components/workspace/OnboardingModal";
@@ -103,8 +107,8 @@ export function StudyFlowWorkspace({
   const [milestones, setMilestones] =
     useState<GraduationMilestoneDTO[]>(initialMilestones);
 
-  const [rightView, setRightView] = useState<PersonaTabKey>("calendar");
-  const [mobileTab, setMobileTab] = useState<"chat" | PersonaTabKey>("chat");
+  const [rightView, setRightView] = useState<"overview" | PersonaTabKey>("overview");
+  const [mobileTab, setMobileTab] = useState<"chat" | "overview" | PersonaTabKey>("chat");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(
     null
   );
@@ -863,6 +867,31 @@ export function StudyFlowWorkspace({
             aria-label="Điều hướng module"
             className="hidden items-center rounded-xl border border-[var(--border)] bg-[var(--muted)] p-0.5 text-xs lg:inline-flex"
           >
+            <button
+              type="button"
+              onClick={() => {
+                setRightView("overview");
+                if (mobileTab !== "chat") setMobileTab("overview");
+              }}
+              title="Tổng quan nhịp làm việc, tải lịch và chỉ số hôm nay"
+              className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition-colors ${
+                rightView === "overview"
+                  ? "text-[var(--accent-text)]"
+                  : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              }`}
+            >
+              {rightView === "overview" && (
+                <motion.span
+                  layoutId="desktop-active-tab-pill"
+                  transition={{ type: "spring", stiffness: 520, damping: 36 }}
+                  className="absolute inset-0 rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-2xs"
+                />
+              )}
+              <span className="relative z-10 inline-flex items-center gap-1.5">
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                <span>Tổng quan</span>
+              </span>
+            </button>
             {PERSONA_TAB_ORDER.map((tabKey) => {
               const tab = persona.tabs[tabKey];
               const count = tabCounts[tabKey];
@@ -874,6 +903,7 @@ export function StudyFlowWorkspace({
                   onClick={() => {
                     if (tabKey === "subjects") setSelectedSubjectId(null);
                     setRightView(tabKey);
+                    if (mobileTab !== "chat") setMobileTab(tabKey);
                   }}
                   title={tab.subtitle}
                   className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition-colors ${
@@ -945,6 +975,34 @@ export function StudyFlowWorkspace({
                 </span>
               </button>
             )}
+
+            {user.role === "admin" && (
+              <Link
+                href="/admin"
+                title="Mở bảng điều khiển Admin Telemetry (/admin)"
+                className="hidden items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent-text)] transition hover:opacity-90 sm:inline-flex"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span className="hidden 2xl:inline">Admin</span>
+              </Link>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setRightView("overview");
+                setMobileTab("overview");
+              }}
+              title="Mở Tổng quan Soft Bento"
+              aria-label="Mở Tổng quan"
+              className={`inline-flex items-center justify-center rounded-xl border p-1.5 transition lg:hidden ${
+                mobileTab === "overview"
+                  ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
+                  : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]"
+              }`}
+            >
+              <LayoutDashboard className="h-4 w-4" />
+            </button>
 
             <ThemeToggleButton />
 
@@ -1034,11 +1092,25 @@ export function StudyFlowWorkspace({
               mobileTab !== "chat" ? "flex" : "hidden lg:flex"
             }`}
           >
-            {mobileTab === "roadmap" ||
-            (mobileTab !== "calendar" &&
-              mobileTab !== "subjects" &&
-              mobileTab !== "activities" &&
-              rightView === "roadmap") ? (
+            {rightView === "overview" ? (
+              <div className="min-h-0 flex-1">
+                <OverviewWorkspace
+                  user={user}
+                  activeWorkspace={activeWorkspace}
+                  schedule={schedule}
+                  subjects={subjects}
+                  milestones={milestones}
+                  onNavigateTab={(tab) => {
+                    if (tab === "subjects") setSelectedSubjectId(null);
+                    setRightView(tab);
+                    if (mobileTab !== "chat") setMobileTab(tab);
+                  }}
+                  onStartFocus={(sess) => setFocusSession(sess)}
+                  onOpenReschedule={() => setRescheduleModalOpen(true)}
+                  onAskAiPrompt={handleAskAiPrompt}
+                />
+              </div>
+            ) : rightView === "roadmap" ? (
               <div className="min-h-0 flex-1">
                 <RoadmapWorkspace
                   subjects={subjects}
@@ -1049,10 +1121,7 @@ export function StudyFlowWorkspace({
                   onNotifyToast={showToast}
                 />
               </div>
-            ) : mobileTab === "activities" ||
-              (mobileTab !== "calendar" &&
-                mobileTab !== "subjects" &&
-                rightView === "activities") ? (
+            ) : rightView === "activities" ? (
               <div className="min-h-0 flex-1">
                 <ActivitiesWorkspace
                   drlSubject={drlSubject}
@@ -1062,7 +1131,7 @@ export function StudyFlowWorkspace({
                   }
                   onOpenRoadmap={() => {
                     setRightView("roadmap");
-                    setMobileTab("roadmap");
+                    if (mobileTab !== "chat") setMobileTab("roadmap");
                   }}
                   onRefreshSubjects={refreshSubjects}
                   onAddItemOptimistic={handleAddItemOptimistic}
@@ -1073,8 +1142,7 @@ export function StudyFlowWorkspace({
                   onNotifyToast={showToast}
                 />
               </div>
-            ) : mobileTab === "subjects" ||
-              (mobileTab !== "calendar" && rightView === "subjects") ? (
+            ) : rightView === "subjects" ? (
               <div className="min-h-0 flex-1">
                 <SubjectsWorkspace
                   subjects={academicSubjects}
@@ -1129,11 +1197,17 @@ export function StudyFlowWorkspace({
           </section>
         </main>
 
-        {/* Mobile PWA Bottom Navigation Bar (thumb-friendly, never covers Chat Composer) */}
+        {/* Mobile PWA Bottom Navigation Bar with Progressive Blur edge */}
         <nav
           aria-label="Điều hướng di động"
-          className="grid shrink-0 grid-cols-5 border-t border-[var(--border)] bg-[var(--card)]/95 px-1.5 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
+          className="relative grid shrink-0 grid-cols-5 border-t border-[var(--border)] bg-[var(--card)]/90 px-1.5 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
         >
+          <ProgressiveBlur
+            direction="bottom"
+            maxBlurPx={6}
+            tintColor="var(--background)"
+            className="absolute inset-x-0 -top-5 h-5"
+          />
           <button
             type="button"
             onClick={() => setMobileTab("chat")}

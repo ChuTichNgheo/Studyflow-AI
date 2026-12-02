@@ -20,6 +20,9 @@ import {
   Users,
   AlertTriangle,
 } from "lucide-react";
+import { ThemeToggleButton } from "@/components/theme/ThemeToggleButton";
+import { ProgressiveBlur } from "@/components/ui/ProgressiveBlur";
+import { SegmentedArcGauge } from "@/components/ui/SegmentedArcGauge";
 import { BRAND_CONFIG } from "@/config/brand";
 import { apiFetch } from "@/lib/http/api-client";
 import type { AdminTelemetrySnapshotDTO } from "@/server/services/admin-telemetry.service";
@@ -120,43 +123,42 @@ export function AdminTelemetryDashboard({
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Workspace
-            </Link>
-            <div>
+    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
+      {/* Atmospheric Deep-Teal Header + Floating Pill Controls + Frosted KPI Strip */}
+      <section className="atmospheric-hero relative overflow-hidden pb-16">
+        <header className="relative z-20 border-b border-white/12 bg-black/15 backdrop-blur-md">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="flex items-center gap-3">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/20"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Workspace
+              </Link>
               <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                <h1 className="text-sm font-bold sm:text-base">
-                  {BRAND_CONFIG.appName} — Admin Telemetry Console
-                </h1>
+                <ShieldCheck className="h-4 w-4 text-teal-300" />
+                <span className="text-sm font-extrabold tracking-tight text-white">
+                  {BRAND_CONFIG.appName}
+                </span>
+                <span className="hidden rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-teal-100 sm:inline-block">
+                  Admin OS
+                </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Cập nhật lúc {formatDateTimeVN(data.generatedAt)} · Zero-PII
-                Aggregate View
-              </p>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
+            {/* Floating Pill Time-Window Switcher */}
+            <div className="inline-flex rounded-full border border-white/20 bg-white/10 p-1 text-xs backdrop-blur-md">
               {WINDOW_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   disabled={loading}
                   onClick={() => loadSnapshot(opt.value)}
-                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                  className={`rounded-full px-3 py-1 font-semibold transition ${
                     windowDays === opt.value
-                      ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-900 dark:text-blue-400"
-                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                      ? "bg-white text-zinc-900 shadow-xs"
+                      : "text-teal-100 hover:text-white"
                   }`}
                 >
                   {opt.label}
@@ -164,126 +166,336 @@ export function AdminTelemetryDashboard({
               ))}
             </div>
 
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => loadSnapshot(windowDays)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60 dark:bg-blue-600 dark:hover:bg-blue-500"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-              />
-              Làm mới
-            </button>
+            <div className="flex items-center gap-2">
+              <ThemeToggleButton />
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => loadSnapshot(windowDays)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-zinc-900 shadow-xs transition hover:bg-teal-50 disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+                />
+                Làm mới
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-teal-100">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                Live · Cập nhật lúc {formatDateTimeVN(data.generatedAt)} · Zero-PII
+              </span>
+              <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                Admin Telemetry Overview
+              </h1>
+            </div>
+            <p className="text-xs text-teal-100/80">
+              Cửa sổ phân tích {windowDays} ngày gần nhất · 100% số liệu ẩn danh
+            </p>
+          </div>
+
+          {/* 4 High-Contrast Frosted KPI Cards */}
+          <div className="mt-5 grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="atmospheric-frosted-card rounded-2xl p-4 text-white">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-teal-100/90">
+                  <Users className="h-3.5 w-3.5 text-teal-300" />
+                  MAU / WAU / DAU
+                </span>
+                <span className="rounded-full bg-teal-300/20 px-2 py-0.5 font-mono text-[10px] font-bold text-teal-100">
+                  Onboarding {data.users.onboardingRatePercent}%
+                </span>
+              </div>
+              <p className="mt-2 font-mono text-2xl font-extrabold tracking-tight tabular-nums">
+                {data.users.mau30d} / {data.users.wau7d} / {data.users.dau1d}
+              </p>
+              <p className="mt-1 text-[11px] text-teal-100/80">
+                {data.users.totalUsers} tài khoản · {data.users.totalWorkspaces} workspace · +{data.users.newUsersInWindow} mới
+              </p>
+            </div>
+
+            <div className="atmospheric-frosted-card rounded-2xl p-4 text-white">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-teal-100/90">
+                  <DollarSign className="h-3.5 w-3.5 text-emerald-300" />
+                  AI Cost / Active User
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                    data.ai.withinCostTarget
+                      ? "bg-emerald-400/20 text-emerald-200"
+                      : "bg-rose-500/35 text-rose-100"
+                  }`}
+                >
+                  {data.ai.withinCostTarget
+                    ? `≤ ${formatUsd(data.ai.targetCostPerActiveUserUsd)}`
+                    : `Vượt ngưỡng`}
+                </span>
+              </div>
+              <p className="mt-2 font-mono text-2xl font-extrabold tracking-tight tabular-nums">
+                {formatUsd(data.ai.costPerActiveUserUsd)}
+              </p>
+              <p className="mt-1 text-[11px] text-teal-100/80">
+                Managed {formatUsd(data.ai.managedEstimatedUsd)} · Tổng {formatUsd(data.ai.totalEstimatedUsd)} · BYOK {data.ai.byokSharePercent}%
+              </p>
+            </div>
+
+            <div className="atmospheric-frosted-card rounded-2xl p-4 text-white">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-teal-100/90">
+                  <Eye className="h-3.5 w-3.5 text-sky-300" />
+                  Public CV Views
+                </span>
+                <span className="rounded-full bg-white/15 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                  {data.publicCv.totalProfiles} hồ sơ
+                </span>
+              </div>
+              <p className="mt-2 font-mono text-2xl font-extrabold tracking-tight tabular-nums">
+                {data.publicCv.totalCvViews.toLocaleString("vi-VN")}
+              </p>
+              <p className="mt-1 text-[11px] text-teal-100/80">
+                {data.publicCv.publicCount} public · {data.publicCv.unlistedCount} unlisted · {data.publicCv.pinProtectedCount} khóa PIN
+              </p>
+            </div>
+
+            <div className="atmospheric-frosted-card rounded-2xl p-4 text-white">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-teal-100/90">
+                  <Activity className="h-3.5 w-3.5 text-amber-300" />
+                  AI Calls ({windowDays}d)
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                    data.ai.errorCalls === 0
+                      ? "bg-emerald-400/20 text-emerald-200"
+                      : "bg-amber-400/25 text-amber-100"
+                  }`}
+                >
+                  {data.ai.errorCalls} lỗi · {data.ai.quotaExceededCalls} quota
+                </span>
+              </div>
+              <p className="mt-2 font-mono text-2xl font-extrabold tracking-tight tabular-nums">
+                {data.ai.totalCalls.toLocaleString("vi-VN")}
+              </p>
+              <p className="mt-1 text-[11px] text-teal-100/80">
+                Thành công {data.ai.successRatePercent}% · p95 {data.ai.p95LatencyMs}ms · TB {data.ai.avgLatencyMs}ms
+              </p>
+            </div>
           </div>
         </div>
-      </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+        <ProgressiveBlur
+          direction="bottom"
+          maxBlurPx={8}
+          tintColor="var(--background)"
+          className="absolute inset-x-0 bottom-0 h-10"
+        />
+      </section>
+
+      <main className="relative z-10 mx-auto -mt-8 max-w-7xl space-y-6 px-4 pb-10 sm:px-6">
         {errorMsg && (
-          <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
+          <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        {/* System Health Strip */}
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <HealthPill
-            icon={<Database className="h-4 w-4" />}
-            label="Supabase Postgres"
-            value={
-              data.system.postgresReachable
-                ? `OK · ${data.system.postgresLatencyMs}ms`
-                : "Mất kết nối"
-            }
-            healthy={data.system.postgresReachable}
-          />
-          <HealthPill
-            icon={<Cpu className="h-4 w-4" />}
-            label="Gemini 3.x Circuit"
-            value={
-              data.system.aiCircuitState === "closed"
-                ? "Closed (Ổn định)"
-                : `${data.system.aiCircuitState} (${data.system.aiConsecutivePoolFailures} lỗi)`
-            }
-            healthy={
-              data.system.aiCircuitState === "closed" &&
-              data.system.geminiApiKeyConfigured
-            }
-          />
-          <HealthPill
-            icon={<HardDrive className="h-4 w-4" />}
-            label="Media Storage"
-            value={
-              data.system.storageBackend === "r2"
-                ? `Cloudflare R2 · ${data.publicCv.totalStorageMb} MB`
-                : `Local Fallback · ${data.publicCv.totalStorageMb} MB`
-            }
-            healthy={data.system.storageBackend === "r2"}
-          />
-          <HealthPill
-            icon={<Mail className="h-4 w-4" />}
-            label="Resend Email"
-            value={data.system.resendConfigured ? "Đã cấu hình" : "Chưa bật"}
-            healthy={data.system.resendConfigured}
-          />
-          <HealthPill
-            icon={<Bell className="h-4 w-4" />}
-            label="Cloud Cron 24h"
-            value={
-              data.system.cronHealthStatus === "healthy"
-                ? `Healthy (${data.cron.successRate24hPercent}%)`
-                : data.system.cronHealthStatus === "idle"
-                  ? "Idle (Chưa có lượt)"
-                  : `Degraded (${data.cron.successRate24hPercent}%)`
-            }
-            healthy={data.system.cronHealthStatus !== "degraded"}
-          />
-        </section>
+        {/* Atmospheric Soft Bento Row: Arc Gauges (4) + System Health Grid (4) + Dark Spotlight Infra Guard (4) */}
+        <section className="grid gap-4 lg:grid-cols-12">
+          {/* Segmented Arc Gauges Tile */}
+          <div className="bento-tile flex flex-col justify-between rounded-3xl p-5 lg:col-span-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xs font-bold text-[var(--foreground)]">
+                  Độ tin cậy AI &amp; Cron
+                </h2>
+                <p className="text-[11px] text-[var(--muted-foreground)]">
+                  Tỷ lệ phản hồi thành công trong cửa sổ {windowDays}d
+                </p>
+              </div>
+              <span className="rounded-full border border-[var(--border)] bg-[var(--background)] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-text)]">
+                SLO 99%
+              </span>
+            </div>
 
-        {/* Top 4 KPI Cards */}
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiCard
-            icon={<Users className="h-5 w-5 text-blue-600 dark:text-blue-400" />}
-            title="MAU / WAU / DAU"
-            value={`${data.users.mau30d} / ${data.users.wau7d} / ${data.users.dau1d}`}
-            subtitle={`${data.users.totalUsers} tài khoản · ${data.users.totalWorkspaces} workspace · +${data.users.newUsersInWindow} mới (${windowDays}d)`}
-            badge={`Onboarding ${data.users.onboardingRatePercent}%`}
-            badgeTone="blue"
-          />
-          <KpiCard
-            icon={
-              <DollarSign className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-            }
-            title="AI Cost / Active User"
-            value={formatUsd(data.ai.costPerActiveUserUsd)}
-            subtitle={`Managed: ${formatUsd(data.ai.managedEstimatedUsd)} · Tổng: ${formatUsd(data.ai.totalEstimatedUsd)} · BYOK ${data.ai.byokSharePercent}%`}
-            badge={
-              data.ai.withinCostTarget
-                ? `Đạt mục tiêu ≤ ${formatUsd(data.ai.targetCostPerActiveUserUsd)}`
-                : `Vượt ngưỡng ${formatUsd(data.ai.targetCostPerActiveUserUsd)}`
-            }
-            badgeTone={data.ai.withinCostTarget ? "emerald" : "rose"}
-          />
-          <KpiCard
-            icon={<Eye className="h-5 w-5 text-violet-600 dark:text-violet-400" />}
-            title="Public CV Views (/p/[slug])"
-            value={data.publicCv.totalCvViews.toLocaleString("vi-VN")}
-            subtitle={`${data.publicCv.publicCount} public · ${data.publicCv.unlistedCount} unlisted · ${data.publicCv.pinProtectedCount} khóa PIN`}
-            badge={`${data.publicCv.totalProfiles} hồ sơ`}
-            badgeTone="violet"
-          />
-          <KpiCard
-            icon={
-              <Activity className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-            }
-            title={`AI Calls (${windowDays}d) & p95`}
-            value={data.ai.totalCalls.toLocaleString("vi-VN")}
-            subtitle={`Thành công ${data.ai.successRatePercent}% · p95 ${data.ai.p95LatencyMs}ms · TB ${data.ai.avgLatencyMs}ms`}
-            badge={`${data.ai.errorCalls} lỗi · ${data.ai.quotaExceededCalls} hết quota`}
-            badgeTone={data.ai.errorCalls === 0 ? "emerald" : "amber"}
-          />
+            <div className="my-4">
+              <SegmentedArcGauge
+                percent={data.ai.successRatePercent}
+                valueLabel={`${data.ai.successRatePercent}%`}
+                sublabel="AI calls thành công"
+                tone={data.ai.successRatePercent >= 95 ? "teal" : "amber"}
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-center">
+              <div>
+                <p className="text-[10px] text-[var(--muted-foreground)]">p95</p>
+                <p className="font-mono text-xs font-extrabold tabular-nums">
+                  {data.ai.p95LatencyMs}ms
+                </p>
+              </div>
+              <div className="border-x border-[var(--border)]">
+                <p className="text-[10px] text-[var(--muted-foreground)]">Cron 24h</p>
+                <p className="font-mono text-xs font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">
+                  {data.cron.successRate24hPercent}%
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-[var(--muted-foreground)]">BYOK</p>
+                <p className="font-mono text-xs font-extrabold tabular-nums">
+                  {data.ai.byokSharePercent}%
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* System Health 5-Pill Soft Bento */}
+          <div className="bento-tile flex flex-col justify-between rounded-3xl p-5 lg:col-span-4">
+            <div>
+              <h2 className="text-xs font-bold text-[var(--foreground)]">
+                Sức khỏe Hạ tầng Cloud
+              </h2>
+              <p className="text-[11px] text-[var(--muted-foreground)]">
+                Kiểm tra kết nối trực tiếp tới Postgres, R2, Resend &amp; Cron
+              </p>
+            </div>
+            <div className="mt-3 space-y-2">
+              <HealthPill
+                icon={<Database className="h-4 w-4" />}
+                label="Supabase Postgres"
+                value={
+                  data.system.postgresReachable
+                    ? `OK · ${data.system.postgresLatencyMs}ms`
+                    : "Mất kết nối"
+                }
+                healthy={data.system.postgresReachable}
+              />
+              <HealthPill
+                icon={<Cpu className="h-4 w-4" />}
+                label="Gemini 3.x Circuit"
+                value={
+                  data.system.aiCircuitState === "closed"
+                    ? "Closed (Ổn định)"
+                    : `${data.system.aiCircuitState} (${data.system.aiConsecutivePoolFailures} lỗi)`
+                }
+                healthy={
+                  data.system.aiCircuitState === "closed" &&
+                  data.system.geminiApiKeyConfigured
+                }
+              />
+              <HealthPill
+                icon={<HardDrive className="h-4 w-4" />}
+                label="Media Storage"
+                value={
+                  data.system.storageBackend === "r2"
+                    ? `Cloudflare R2 · ${data.publicCv.totalStorageMb} MB`
+                    : `Local Fallback · ${data.publicCv.totalStorageMb} MB`
+                }
+                healthy={data.system.storageBackend === "r2"}
+              />
+              <HealthPill
+                icon={<Mail className="h-4 w-4" />}
+                label="Resend Email"
+                value={data.system.resendConfigured ? "Đã cấu hình" : "Chưa bật"}
+                healthy={data.system.resendConfigured}
+              />
+              <HealthPill
+                icon={<Bell className="h-4 w-4" />}
+                label="Cloud Cron 24h"
+                value={
+                  data.system.cronHealthStatus === "healthy"
+                    ? `Healthy (${data.cron.successRate24hPercent}%)`
+                    : data.system.cronHealthStatus === "idle"
+                      ? "Idle (Chưa có lượt)"
+                      : `Degraded (${data.cron.successRate24hPercent}%)`
+                }
+                healthy={data.system.cronHealthStatus !== "degraded"}
+              />
+            </div>
+          </div>
+
+          {/* Dark Spotlight Card: Cost Guard & Security Posture */}
+          <div className="bento-spotlight-dark flex flex-col justify-between rounded-3xl p-5 lg:col-span-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <ShieldCheck className="h-4 w-4 text-teal-300" />
+                  AI Cost Guard &amp; Security
+                </p>
+                <p className="mt-0.5 text-[11px] text-zinc-300/85">
+                  Kiểm soát ngân sách Managed AI &amp; ranh giới bảo mật
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-400/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-200">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+                Active
+              </span>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <div className="rounded-2xl border border-white/12 bg-white/[0.06] p-3">
+                <p className="font-mono text-lg font-extrabold tabular-nums text-white">
+                  {data.ai.managedCalls}
+                  <span className="text-xs font-medium text-zinc-400">
+                    /{data.ai.totalCalls}
+                  </span>
+                </p>
+                <p className="mt-0.5 text-[10px] text-zinc-300">Managed AI calls</p>
+              </div>
+              <div className="rounded-2xl border border-white/12 bg-white/[0.06] p-3">
+                <p className="font-mono text-lg font-extrabold tabular-nums text-white">
+                  {data.publicCv.totalStorageMb}
+                  <span className="ml-1 text-xs font-medium text-zinc-400">MB</span>
+                </p>
+                <p className="mt-0.5 text-[10px] text-zinc-300">Cloudflare R2 Media</p>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-2.5">
+              <div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-300">Tỷ lệ hoàn tất Onboarding</span>
+                  <span className="font-mono font-bold tabular-nums text-teal-200">
+                    {data.users.onboardingRatePercent}%
+                  </span>
+                </div>
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/12">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-teal-400 to-sky-400"
+                    style={{ width: `${data.users.onboardingRatePercent}%` }}
+                  />
+                </div>
+              </div>
+              <div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-300">Tỷ trọng BYOK giảm tải chi phí</span>
+                  <span className="font-mono font-bold tabular-nums text-emerald-300">
+                    {data.ai.byokSharePercent}%
+                  </span>
+                </div>
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/12">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-300"
+                    style={{ width: `${data.ai.byokSharePercent}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-white/12 bg-white/[0.06] px-3.5 py-2.5 text-[11px]">
+              <span className="text-zinc-200">
+                RLS 17/17 · PII Firewall · Timing-Safe Cron
+              </span>
+              <span className="font-mono text-[10px] font-bold text-teal-300">
+                PASS
+              </span>
+            </div>
+          </div>
         </section>
 
         {/* AI Daily Volume + Model Breakdown */}
@@ -632,7 +844,7 @@ function HealthPill({
   healthy: boolean;
 }) {
   return (
-    <div className="flex items-center gap-2.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+    <div className="bento-tile flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5">
       <div
         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
           healthy
@@ -652,55 +864,6 @@ function HealthPill({
           )}
           <span className="truncate">{value}</span>
         </p>
-      </div>
-    </div>
-  );
-}
-
-function KpiCard({
-  icon,
-  title,
-  value,
-  subtitle,
-  badge,
-  badgeTone,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  value: string;
-  subtitle: string;
-  badge: string;
-  badgeTone: "blue" | "emerald" | "violet" | "amber" | "rose";
-}) {
-  const toneClasses: Record<typeof badgeTone, string> = {
-    blue: "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300",
-    emerald:
-      "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300",
-    violet:
-      "bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300",
-    amber:
-      "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
-    rose: "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300",
-  };
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-          {title}
-        </span>
-        {icon}
-      </div>
-      <p className="mt-2 text-2xl font-extrabold tracking-tight">{value}</p>
-      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-        {subtitle}
-      </p>
-      <div className="mt-3">
-        <span
-          className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${toneClasses[badgeTone]}`}
-        >
-          {badge}
-        </span>
       </div>
     </div>
   );

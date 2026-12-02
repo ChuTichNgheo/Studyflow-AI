@@ -13,6 +13,7 @@ import {
   Timer,
   X,
 } from "lucide-react";
+import { ProgressiveBlur } from "@/components/ui/ProgressiveBlur";
 import { apiFetch } from "@/lib/http/api-client";
 import { toVNDateParts } from "@/lib/scheduler/timezone";
 import type { SessionDTO } from "@/types/studyflow";
@@ -130,8 +131,21 @@ export function FocusSessionModal({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/82 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/78 p-4 backdrop-blur-md"
     >
+      {/* Progressive Blur Top & Bottom Framing to Lock Visual Focus */}
+      <ProgressiveBlur
+        direction="top"
+        maxBlurPx={14}
+        tintColor="rgba(9, 9, 11, 0.55)"
+        className="fixed inset-x-0 top-0 h-28"
+      />
+      <ProgressiveBlur
+        direction="bottom"
+        maxBlurPx={14}
+        tintColor="rgba(9, 9, 11, 0.55)"
+        className="fixed inset-x-0 bottom-0 h-28"
+      />
       {/* Subtle Ambient Breathing Halo while Focus Timer is Running */}
       <motion.div
         aria-hidden="true"

@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ProgressiveBlur } from "@/components/ui/ProgressiveBlur";
 import { TimeSelect24h } from "@/components/ui/TimeSelect24h";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { apiFetch } from "@/lib/http/api-client";
@@ -480,8 +481,14 @@ export function CalendarWorkspace({
       ) : (
         <div ref={scrollContainerRef} className="flex-1 overflow-auto">
         <div className={viewMode === "week" ? "min-w-[680px]" : "min-w-full"}>
-          {/* Sticky Day Headers */}
-          <div className="sticky top-0 z-20 flex border-b border-[var(--border)] bg-[var(--card)]/95 backdrop-blur-xs">
+          {/* Sticky Day Headers + Subtle Progressive Blur Feather */}
+          <div className="sticky top-0 z-20 flex border-b border-[var(--border)] bg-[var(--card)]/90 backdrop-blur-md">
+            <ProgressiveBlur
+              direction="top"
+              maxBlurPx={5}
+              tintColor="var(--background)"
+              className="absolute inset-x-0 -bottom-4 h-4"
+            />
             <div className="w-14 shrink-0 border-r border-[var(--border)] px-2 py-2 text-center font-mono text-[10px] font-semibold text-[var(--muted-foreground)]">
               GMT+7
             </div>
