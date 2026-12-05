@@ -16,7 +16,11 @@ import {
   getOrCreateRequestId,
   okResponse,
 } from "@/lib/http/response";
-import { assertRawUploadSize } from "@/lib/storage/media-validator";
+import {
+  MAX_UPLOAD_PDF_BYTES,
+  MAX_UPLOAD_RAW_BYTES,
+  assertRawUploadSize,
+} from "@/lib/storage/media-validator";
 import { requireWorkspaceContext } from "@/server/auth/workspace-context";
 import { logEvent } from "@/server/logger";
 import {
@@ -171,18 +175,29 @@ export async function POST(request: Request) {
 
       if (!(file instanceof File)) {
         throw validationError(
-          "Vui lòng đính kèm tệp ảnh hợp lệ (PNG, JPG, WEBP)."
+          "Vui lòng đính kèm tệp ảnh (PNG, JPG, WEBP) hoặc tài liệu PDF hợp lệ."
         );
       }
-      assertRawUploadSize(file.size);
+      const isLikelyPdf =
+        file.type === "application/pdf" ||
+        file.name.toLowerCase().endsWith(".pdf");
+      assertRawUploadSize(
+        file.size,
+        isLikelyPdf ? MAX_UPLOAD_PDF_BYTES : MAX_UPLOAD_RAW_BYTES
+      );
 
       const userText =
-        rawMessage || "Lưu ảnh minh chứng này vào đúng môn học giúp mình";
+        rawMessage ||
+        (isLikelyPdf
+          ? "Lưu tài liệu PDF này vào đúng môn học giúp mình"
+          : "Lưu ảnh minh chứng này vào đúng môn học giúp mình");
       const saved = await analyzeAndSaveSubjectImage(pgDb, ctx, {
         file,
         userInstruction: userText,
         autoScheduleIfDetected: true,
       });
+
+      const isSavedPdf = saved.item.assetMimeType === "application/pdf";
 
       const userMsgRow = await insertChatMessageInWorkspace(
         pgDb,
@@ -191,7 +206,11 @@ export async function POST(request: Request) {
         {
           role: "user",
           content: userText,
-          toolCalls: { attachedImageUrl: saved.item.imagePath },
+          toolCalls: {
+            attachedImageUrl: saved.item.imagePath,
+            attachedFileMime: saved.item.assetMimeType ?? null,
+            attachedFileName: file.name || null,
+          },
           createdAt: new Date(nowMs),
         }
       );
@@ -203,7 +222,9 @@ export async function POST(request: Request) {
         toolName: "saveSubjectImage",
         ok: true,
         mutatedSchedule: false,
-        title: `Đã cất ảnh vào môn ${saved.subject.name}`,
+        title: isSavedPdf
+          ? `Đã lưu tài liệu PDF vào môn ${saved.subject.name}`
+          : `Đã cất ảnh vào môn ${saved.subject.name}`,
         summary: `${catLabel} · ${saved.item.title}${
           saved.item.scoreValue ? ` (${saved.item.scoreValue})` : ""
         }`,
@@ -219,6 +240,8 @@ export async function POST(request: Request) {
           scoreValue: saved.item.scoreValue,
           tags: saved.item.tags,
           imagePath: saved.item.imagePath,
+          assetMimeType: saved.item.assetMimeType ?? null,
+          assetSizeBytes: saved.item.assetSizeBytes ?? null,
         },
       };
 
@@ -252,15 +275,19 @@ export async function POST(request: Request) {
         ? `\n\n📅 **Phát hiện có hạn nộp/kiểm tra (${autoPlan.deadline})!** Mình đã tự chạy Deterministic Scheduler xếp luôn **${autoPlan.sessionsCreated} phiên làm bài** lên lịch (0% trùng TKB & giờ ngủ) — bạn không cần phải thao tác thêm gì nữa!`
         : posterSim
         ? `\n\n🎪 **Đã bóc Poster sự kiện (${posterSim.event.dateStr} · ${posterSim.event.startTime}–${posterSim.event.endTime})!** ${posterSim.verdictHeadline} Bấm ngay nút **Chốt tham gia & tự dời lịch** bên dưới nếu bạn muốn khóa lịch sự kiện này!`
+        : isSavedPdf
+        ? `\n\nBạn có thể mở xem trước PDF, tải xuống hoặc bấm **AI Cram Sheet** trong tab **Môn học** để tổng hợp đề cương ôn thi từ tài liệu này!`
         : `\n\nKhi nào thầy/cô cần đối chiếu, bạn chỉ cần nói *"Lấy ảnh môn ${saved.subject.name}"* hoặc mở tab **Môn học** là phóng to ảnh gốc trong 2 giây!`;
 
-      const assistantText = `Mình đã lưu ảnh gốc vào **Kho môn ${saved.subject.name}**${
+      const assistantText = `Mình đã lưu ${
+        isSavedPdf ? "tài liệu PDF" : "ảnh gốc"
+      } vào **Kho môn ${saved.subject.name}**${
         saved.createdNewSubject ? " *(vừa tự tạo môn mới)*" : ""
       } thuộc mục **${catLabel}**!\n• **Tiêu đề:** ${saved.item.title}${
         saved.item.scoreValue
           ? `\n• **Điểm ghi nhận:** ${saved.item.scoreValue}`
           : ""
-      }\n• **AI đọc từ ảnh:** ${saved.item.aiSummary}${scheduleSentence}`;
+      }\n• **AI đọc nội dung:** ${saved.item.aiSummary}${scheduleSentence}`;
 
       const assistantMsgRow = await insertChatMessageInWorkspace(
         pgDb,

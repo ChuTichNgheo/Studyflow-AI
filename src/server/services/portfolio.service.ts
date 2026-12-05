@@ -1,6 +1,11 @@
+import { eq } from "drizzle-orm";
 import { BRAND_CONFIG } from "@/config/brand";
+import { sanitizeLhuSelfAssessmentConfig } from "@/config/lhu-rules";
 import type { PgDatabase } from "@/db/pg";
+import { publicProfiles } from "@/db/pg/schema";
+import type { CvStructuredPayload } from "@/lib/cv/templates";
 import {
+  buildDefaultProfessionalSummary,
   buildGroundedPortfolioMarkdown,
   buildHighlightedSubjects,
   generateGroundedStudentPortfolio,
@@ -26,6 +31,7 @@ import {
 import { getOrCreatePreferencesForWorkspace } from "@/server/repositories/preferences.repository";
 import { listSubjectItemsByWorkspace } from "@/server/repositories/subject-items.repository";
 import { listSubjectsByWorkspace } from "@/server/repositories/subjects.repository";
+import { findOwnedWorkspaceById } from "@/server/repositories/workspaces.repository";
 import {
   runGuardedAiExecution,
   type GuardedAiContext,
@@ -44,7 +50,7 @@ export async function generatePortfolioForWorkspace(
   ctx: GuardedAiContext,
   input: GeneratePortfolioInput
 ) {
-  const [pref, allSubjects, allItems, allGoals, milestoneRows] =
+  const [pref, allSubjects, allItems, allGoals, milestoneRows, wsRow, pubRows] =
     await Promise.all([
       getOrCreatePreferencesForWorkspace(db, ctx.workspaceId, ctx.userId),
       listSubjectsByWorkspace(db, ctx.workspaceId),
@@ -55,7 +61,23 @@ export async function generatePortfolioForWorkspace(
         ctx.workspaceId,
         ctx.userId
       ),
+      findOwnedWorkspaceById(db, ctx.userId, ctx.workspaceId),
+      db
+        .select()
+        .from(publicProfiles)
+        .where(eq(publicProfiles.workspaceId, ctx.workspaceId))
+        .limit(1),
     ]);
+
+  const pubProfile = pubRows[0] ?? null;
+  const rawDrlMap =
+    wsRow?.personaConfig &&
+    typeof wsRow.personaConfig === "object" &&
+    wsRow.personaConfig.lhuDrlBySemester &&
+    typeof wsRow.personaConfig.lhuDrlBySemester === "object"
+      ? (wsRow.personaConfig.lhuDrlBySemester as Record<string, unknown>)
+      : {};
+  const selfAssessment = sanitizeLhuSelfAssessmentConfig(rawDrlMap.default);
 
   const drlSubject =
     allSubjects.find((s) => isDrlSubjectName(s.name)) ?? null;
@@ -87,9 +109,11 @@ export async function generatePortfolioForWorkspace(
       scoreValue: i.scoreValue,
       aiSummary: i.aiSummary,
       note: i.note,
+      tags: Array.isArray(i.tags) ? i.tags.map(String) : [],
       imagePath: resolveAssetServeUrl(i.assetKey),
       capturedAt: i.capturedAt,
-    }))
+    })),
+    { selfAssessment }
   );
 
   const vaultCommunityPoints = extractCommunityServicePointsFromItems(
@@ -167,6 +191,7 @@ export async function generatePortfolioForWorkspace(
   };
 
   let markdown = buildGroundedPortfolioMarkdown(facts, null);
+  let professionalSummary = buildDefaultProfessionalSummary(facts);
   let usedModelId: string | null = null;
   let quotaMeta: QuotaMetaPayload | null = null;
 
@@ -190,6 +215,7 @@ export async function generatePortfolioForWorkspace(
         },
       });
       markdown = guarded.result.markdown;
+      professionalSummary = guarded.result.professionalSummary;
       usedModelId = guarded.result.usedModelId;
       quotaMeta = guarded.quota;
     } catch (err) {
@@ -201,12 +227,43 @@ export async function generatePortfolioForWorkspace(
       }
       // Upstream failure already refunded quota; fall back to deterministic portfolio markdown
       markdown = buildGroundedPortfolioMarkdown(facts, null);
+      professionalSummary = buildDefaultProfessionalSummary(facts);
       usedModelId = null;
     }
   }
 
+  const structuredData: CvStructuredPayload = {
+    studentName: facts.studentName,
+    university: facts.university,
+    majorName: facts.majorName,
+    targetRole: facts.targetRole,
+    generatedDateVN: facts.generatedDateVN,
+    professionalSummary,
+    avatarUrl: pubProfile?.avatarAssetKey
+      ? resolveAssetServeUrl(pubProfile.avatarAssetKey)
+      : null,
+    publicLinks: Array.isArray(pubProfile?.publicLinks)
+      ? pubProfile.publicLinks
+      : [],
+    gpa4: academic.cumulativeGpa4,
+    gpa10: academic.cumulativeGpa10,
+    standing: academic.standing,
+    earnedCredits: academic.earnedCredits,
+    inProgressCredits: academic.inProgressCredits,
+    targetGraduationCredits: academic.targetGraduationCredits,
+    drlScore: drl.totalScore,
+    drlRank: drl.rank,
+    pvcdCurrent: readiness.communityService.currentPoints,
+    pvcdTarget: readiness.communityService.targetPoints,
+    highlightedSubjects: facts.highlightedSubjects,
+    projects: facts.projects,
+    activities: facts.activities,
+    certificates: facts.certificates,
+  };
+
   return {
     markdown,
+    structuredData,
     usedModelId,
     quota: quotaMeta,
     stats: {

@@ -45,6 +45,8 @@ import {
   listSubjectsByWorkspace,
   updateSubjectInWorkspace,
 } from "@/server/repositories/subjects.repository";
+import { sanitizeLhuSelfAssessmentConfig } from "@/config/lhu-rules";
+import { findOwnedWorkspaceById } from "@/server/repositories/workspaces.repository";
 import { listTasksByWorkspace } from "@/server/repositories/tasks.repository";
 import {
   executeRescheduleForWorkspace,
@@ -792,17 +794,19 @@ export function buildStudyFlowTools(
 
     getDrlSummary: tool({
       description:
-        "Tra cứu & tính toán chính xác Điểm Rèn Luyện (ĐRL) từ kho Hoạt động & Điểm rèn luyện bằng thuật toán tất định (nền mặc định 70đ + điểm các sự kiện đã lưu, xếp loại Khá/Tốt/Xuất sắc, cần thêm bao nhiêu điểm và cảnh báo sự kiện nào còn thiếu ảnh check-in minh chứng).",
+        "Tra cứu & tính toán chính xác Điểm Rèn Luyện (ĐRL) theo đúng Phiếu Đánh giá Kết quả Rèn luyện Đại học Lạc Hồng (LHU — 3 Mục: Mục I 0-40đ không vi phạm, Mục II 0-40đ KN-PVCĐ thưởng vượt trần tối đa +5đ = 45đ, Mục III 0-20đ BCS/Đoàn-Hội/CLB/Khen thưởng; 6 bậc xếp loại Xuất sắc/Tốt/Khá/Trung bình/Yếu/Kém).",
       parameters: z.object({
-        baseScore: z
-          .number()
-          .min(0)
-          .max(100)
-          .default(70)
-          .describe("Điểm nền rèn luyện mặc định nếu không vi phạm (mặc định 70)"),
+        semester: z
+          .string()
+          .max(40)
+          .optional()
+          .describe("Học kỳ muốn kiểm tra cấu hình tự đánh giá (mặc định 'default')"),
       }),
-      execute: async ({ baseScore }) => {
-        const allSubjects = await listSubjectsByWorkspace(db, ctx.workspaceId);
+      execute: async ({ semester }) => {
+        const [allSubjects, ws] = await Promise.all([
+          listSubjectsByWorkspace(db, ctx.workspaceId),
+          findOwnedWorkspaceById(db, ctx.userId, ctx.workspaceId),
+        ]);
         const drlSubject =
           allSubjects.find((s) => isDrlSubjectName(s.name)) ?? null;
         const drlItems = drlSubject
@@ -810,6 +814,17 @@ export function buildStudyFlowTools(
               subjectId: drlSubject.id,
             })
           : [];
+
+        const rawMap =
+          ws?.personaConfig &&
+          typeof ws.personaConfig === "object" &&
+          ws.personaConfig.lhuDrlBySemester &&
+          typeof ws.personaConfig.lhuDrlBySemester === "object"
+            ? (ws.personaConfig.lhuDrlBySemester as Record<string, unknown>)
+            : {};
+        const selfAssessment = sanitizeLhuSelfAssessmentConfig(
+          rawMap[semester || "default"] ?? rawMap.default
+        );
 
         const drl = computeDrlSummary(
           drlItems.map((i) => ({
@@ -819,10 +834,11 @@ export function buildStudyFlowTools(
             scoreValue: i.scoreValue,
             aiSummary: i.aiSummary,
             note: i.note,
+            tags: Array.isArray(i.tags) ? i.tags.map(String) : [],
             imagePath: resolveAssetServeUrl(i.assetKey),
             capturedAt: i.capturedAt,
           })),
-          { baseScore }
+          { selfAssessment }
         );
 
         const payload = {
@@ -837,10 +853,12 @@ export function buildStudyFlowTools(
           toolName: "getDrlSummary",
           ok: true,
           mutatedSchedule: false,
-          title: `Tổng kết Điểm Rèn Luyện: ${drl.totalScore}/100 (${drl.rank})`,
-          summary: `Nền ${drl.baseScore} + ${drl.earnedPoints}đ (${drl.activitiesCount} hoạt động)${
+          title: `Tổng kết ĐRL LHU: ${drl.totalScore}/100 (${drl.rank})`,
+          summary: `Mục I ${drl.section1Score}/40 + Mục II KN-PVCĐ ${drl.section2Score}/40${
+            drl.section2OverflowBonus > 0 ? ` (+${drl.section2OverflowBonus}đ vượt trần)` : ""
+          } + Mục III ${drl.section3Score}/20${
             drl.pointsToExcellent > 0
-              ? ` · Cần thêm ${drl.pointsToExcellent}đ để đạt Xuất sắc`
+              ? ` · Cần +${drl.pointsToExcellent}đ để đạt Xuất sắc`
               : " · Đã đạt mức Xuất sắc!"
           }`,
           data: payload,

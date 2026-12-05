@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import { validationError } from "@/lib/http/errors";
 
-export const MAX_UPLOAD_RAW_BYTES = 5 * 1024 * 1024; // 5 MB trước nén (SECURITY_TENANCY.md §6)
+export const MAX_UPLOAD_RAW_BYTES = 5 * 1024 * 1024; // 5 MB trước nén cho ảnh (SECURITY_TENANCY.md §6)
+export const MAX_UPLOAD_PDF_BYTES = 15 * 1024 * 1024; // 15 MB cho tài liệu môn học PDF
 export const MAX_COMPRESSED_IMAGE_BYTES = 400 * 1024; // 400 KB sau nén WebP
 
 export const ASSET_CATEGORIES = [
@@ -116,13 +117,17 @@ export function detectFileMagicBytes(
   return null;
 }
 
-export function assertRawUploadSize(byteLength: number): void {
+export function assertRawUploadSize(
+  byteLength: number,
+  maxBytes: number = MAX_UPLOAD_RAW_BYTES
+): void {
   if (!Number.isFinite(byteLength) || byteLength <= 0) {
     throw validationError("Tệp tải lên bị rỗng hoặc không hợp lệ.");
   }
-  if (byteLength > MAX_UPLOAD_RAW_BYTES) {
+  if (byteLength > maxBytes) {
+    const maxMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
     throw validationError(
-      "Tệp tải lên vượt quá dung lượng cho phép (tối đa 5MB)."
+      `Tệp tải lên vượt quá dung lượng cho phép (tối đa ${maxMb}MB).`
     );
   }
 }

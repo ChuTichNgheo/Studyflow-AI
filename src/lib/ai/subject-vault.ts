@@ -2,8 +2,11 @@ import crypto from "node:crypto";
 import { generateObject } from "ai";
 import { z } from "zod";
 import { BRAND_CONFIG } from "@/config/brand";
+import { inferLhuPvcdPreset } from "@/config/lhu-rules";
 import type { PgDatabase } from "@/db/pg";
 import { goals, tasks } from "@/db/pg/schema";
+import { extractCommunityServicePointsFromItems } from "@/lib/graduation/readiness";
+import { isDrlSubjectName } from "@/lib/subjects/drl";
 import { ApiError, notFoundError } from "@/lib/http/errors";
 import {
   DAY_MS,
@@ -30,9 +33,14 @@ import {
 } from "@/server/repositories/sessions.repository";
 import {
   createSubjectItemInWorkspace,
+  listSubjectItemsByWorkspace,
   toSubjectItemDTO,
   type SubjectItemCategory,
 } from "@/server/repositories/subject-items.repository";
+import {
+  getOrCreateGraduationMilestonesForWorkspace,
+  updateGraduationMilestoneInWorkspace,
+} from "@/server/repositories/graduation.repository";
 import {
   findOrCreateSubjectByNameInWorkspace,
   getSubjectByIdInWorkspace,
@@ -269,22 +277,31 @@ export async function analyzeAndSaveSubjectImage(
   const uploaded = await uploadWorkspaceMedia(db, ctx, {
     file: params.file,
     category: "subjects",
-    allowedKinds: ["image"],
+    allowedKinds: ["image", "pdf"],
   });
+
+  const isPdfDocument = uploaded.mimeType === "application/pdf";
+  const cleanedFileName = params.file.name
+    ? params.file.name.replace(/\.[^.]+$/, "").trim()
+    : "";
 
   let analysis: z.infer<typeof subjectImageAnalysisSchema> = {
     matchedSubjectName: explicitSubject?.name || "Môn học chung",
     category:
-      params.explicitCategory || inferCategoryFromText(params.userInstruction),
+      params.explicitCategory ||
+      (isPdfDocument ? "resource" : inferCategoryFromText(params.userInstruction)),
     title:
       params.explicitTitle?.trim() ||
+      (isPdfDocument && cleanedFileName ? cleanedFileName.slice(0, 90) : "") ||
       params.userInstruction.trim().slice(0, 90) ||
-      "Ảnh minh chứng học tập",
+      (isPdfDocument ? "Tài liệu môn học PDF" : "Ảnh minh chứng học tập"),
     aiSummary:
       params.userInstruction.trim() ||
-      "Đã lưu ảnh gốc vào kho môn học để tra cứu nhanh.",
+      (isPdfDocument
+        ? "Đã lưu tài liệu PDF vào kho môn học để tra cứu và ôn thi nhanh."
+        : "Đã lưu ảnh gốc vào kho môn học để tra cứu nhanh."),
     scoreValue: params.explicitScoreValue?.trim() || null,
-    tags: ["ảnh minh chứng"],
+    tags: isPdfDocument ? ["tài liệu pdf", "môn học"] : ["ảnh minh chứng"],
     actionableDeadline: null,
     campusEvent: null,
   };
@@ -318,29 +335,41 @@ export async function analyzeAndSaveSubjectImage(
                   content: [
                     {
                       type: "text",
-                      text: `Bạn là trợ lý phân loại kho ảnh học tập & tự động phát hiện deadline cho sinh viên ${BRAND_CONFIG.defaultInstitution}.
+                      text: `Bạn là trợ lý phân loại kho ảnh & tài liệu học tập (PDF) và tự động phát hiện deadline cho sinh viên ${BRAND_CONFIG.defaultInstitution}.
 Thời gian hiện tại: **${DAY_NAMES_VN[vnNow.dayOfWeek]}, ngày ${vnNow.dateStr} lúc ${vnNow.timeStr}** (giờ Việt Nam).
-Sinh viên vừa gửi ảnh kèm yêu cầu: "${params.userInstruction || "Lưu ảnh học tập này"}"
+Loại tệp vừa tải lên: **${isPdfDocument ? `Tài liệu PDF (${params.file.name || "tai-lieu.pdf"})` : "Ảnh chụp / hình ảnh"}**.
+Sinh viên gửi kèm yêu cầu: "${params.userInstruction || (isPdfDocument ? "Lưu tài liệu PDF này vào đúng môn học" : "Lưu ảnh học tập này")}"
 ${explicitSubject ? `Sinh viên đã chọn sẵn môn: "${explicitSubject.name}".` : ""}
 
 Danh sách môn học hiện có của sinh viên:
 ${subjectListStr}
 
-Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nhắn Zalo lớp, đề bài tập, thông báo lịch thi, bài kiểm tra, điểm cộng, slide...) và trả về JSON chuẩn xác:
+Hãy đọc kỹ nội dung tệp (bảng viết, vở, tin nhắn Zalo lớp, đề bài tập, slide PDF bài giảng, giáo trình, đề cương ôn thi, lịch thi, bài kiểm tra, điểm cộng, giấy chứng nhận...) và trả về JSON chuẩn xác:
 1. Nếu sinh viên nhắc "môn toán" và danh sách có "Toán rời rạc" (hoặc môn toán tương ứng), ưu tiên khớp đúng tên môn trong danh sách.
-2. Nếu là chụp bài đã lên bảng lấy điểm cộng -> \`category = "bonus_point"\`, \`actionableDeadline.shouldAutoSchedule = false\`.
-3. **QUAN TRỌNG (Tự động xếp lịch từ ảnh Đề bài / Zalo / Lịch thi):**
-   - Nếu ảnh hoặc lời nhắn là **đề bài tập cần nộp**, **ảnh thông báo Zalo về bài tập/đồ án**, hoặc **thông báo lịch kiểm tra/thi sắp tới** (VD: "nộp thứ 5 tuần sau", "kiểm tra chương 4 ngày 03/12"): đặt \`actionableDeadline.shouldAutoSchedule = true\`, tính chính xác \`deadlineDate\` (YYYY-MM-DD từ hôm nay ${vnNow.dateStr}) và rã 1–4 đầu việc ngắn gọn trong \`estimatedTasks\`!
-   - Ngược lại với ảnh điểm cộng đã làm xong, bảng điểm đã chấm, hoặc ảnh công thức lý thuyết không có bài tập -> đặt \`actionableDeadline.shouldAutoSchedule = false\`.
-4. **QUAN TRỌNG (Bóc ảnh Poster Sự kiện trường / Hội thảo / CLB / Điểm rèn luyện — Chặng 7A):**
-   - Nếu ảnh là **Poster hoặc Thông báo sự kiện ngoại khóa / Hội thảo / Workshop / CLB / Tình nguyện** có ngày giờ diễn ra: đặt \`campusEvent.isCampusEventPoster = true\`, trích \`eventTitle\`, \`dateStr\`, \`startTime\`, \`endTime\` (nếu poster chỉ ghi giờ bắt đầu thì ước lượng kết thúc +2 tiếng), \`location\`, \`drlPoints\` (VD: "+5 ĐRL"), và đặt \`matchedSubjectName = "Hoạt động & Điểm rèn luyện"\`, \`category = "resource"\`, \`actionableDeadline.shouldAutoSchedule = false\`.
+2. Nếu là tài liệu PDF slide bài giảng / giáo trình / đề cương -> đặt \`category = "resource"\`, tóm tắt rõ các chương/chủ đề/công thức trọng tâm trong \`aiSummary\` (để dùng làm nguồn tạo Đề cương ôn thi), và đặt \`actionableDeadline.shouldAutoSchedule = false\` trừ khi trong PDF là đề bài tập có hạn nộp rõ ràng.
+3. Nếu là chụp bài đã lên bảng lấy điểm cộng -> \`category = "bonus_point"\`, \`actionableDeadline.shouldAutoSchedule = false\`.
+4. **QUAN TRỌNG (Tự động xếp lịch từ Đề bài / Zalo / Lịch thi):**
+   - Nếu tệp hoặc lời nhắn là **đề bài tập cần nộp**, **ảnh thông báo Zalo về bài tập/đồ án**, hoặc **thông báo lịch kiểm tra/thi sắp tới** (VD: "nộp thứ 5 tuần sau", "kiểm tra chương 4 ngày 03/12"): đặt \`actionableDeadline.shouldAutoSchedule = true\`, tính chính xác \`deadlineDate\` (YYYY-MM-DD từ hôm nay ${vnNow.dateStr}) và rã 1–4 đầu việc ngắn gọn trong \`estimatedTasks\`!
+   - Ngược lại với ảnh điểm cộng đã làm xong, bảng điểm đã chấm, hoặc tài liệu/slide lý thuyết không có bài tập -> đặt \`actionableDeadline.shouldAutoSchedule = false\`.
+5. **QUAN TRỌNG (Bóc ảnh Poster Sự kiện / Check-in Hoạt động KN-PVCĐ LHU — Chặng 7A):**
+   - Nếu tệp là **Poster / Ảnh check-in / Giấy chứng nhận sự kiện ngoại khóa, hội thảo, tọa đàm, CLB, hiến máu, khám sức khỏe, tình nguyện**:
+     * Đặt \`matchedSubjectName = "Hoạt động & Điểm rèn luyện"\`.
+     * Theo định mức thực tế tại ĐH Lạc Hồng (LHU): hoạt động **tham dự / ngồi nghe** (hội thảo, talkshow, tọa đàm, sinh hoạt CLB...) mặc định \`+10 KN-PVCĐ\`; hoạt động **đóng góp trực tiếp / sức khỏe cộng đồng** (hiến máu, khám sức khỏe, tiếp sức mùa thi, tình nguyện...) mặc định \`+20 KN-PVCĐ\` (ưu tiên số điểm ghi rõ trên poster/giấy chứng nhận nếu có).
+     * Nếu là Poster sự kiện sắp diễn ra có ngày giờ cụ thể: đặt \`campusEvent.isCampusEventPoster = true\`, trích \`eventTitle\`, \`dateStr\`, \`startTime\`, \`endTime\` (nếu chỉ có giờ bắt đầu thì +2 tiếng), \`location\`, \`drlPoints\` (VD: "+10 KN-PVCĐ" hoặc "+20 KN-PVCĐ"), \`category = "resource"\`, \`actionableDeadline.shouldAutoSchedule = false\`.
+     * Nếu là Ảnh check-in / Giấy chứng nhận đã tham gia xong: đặt \`category = "bonus_point"\`, \`scoreValue = "+10 KN-PVCĐ"\` (hoặc \`"+20 KN-PVCĐ"\`), \`campusEvent.isCampusEventPoster = false\`.
    - Nếu lời nhắn của sinh viên mang tính hỏi thử (*"có nên đi không"*, *"đi có kịp deadline không"*) -> đặt \`campusEvent.isAskingToSimulateOnly = true\`.`,
                     },
-                    {
-                      type: "image",
-                      image: uploaded.bytes,
-                      mimeType: uploaded.mimeType,
-                    },
+                    isPdfDocument
+                      ? {
+                          type: "file" as const,
+                          data: uploaded.bytes,
+                          mimeType: "application/pdf",
+                        }
+                      : {
+                          type: "image" as const,
+                          image: uploaded.bytes,
+                          mimeType: uploaded.mimeType,
+                        },
                   ],
                 },
               ],
@@ -389,13 +418,27 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
           analysis.matchedSubjectName
         );
 
+    const isDrlVault = isDrlSubjectName(target.subject.name);
     const finalCategory = params.explicitCategory || analysis.category;
     const finalTitle = params.explicitTitle?.trim() || analysis.title;
-    const finalScore =
+    let finalScore =
       params.explicitScoreValue?.trim() ||
       analysis.campusEvent?.drlPoints?.trim() ||
       analysis.scoreValue ||
       null;
+
+    // Tự động áp định mức KN-PVCĐ LHU (+10đ tham dự / +20đ hiến máu, khám sức khỏe) cho minh chứng trong Kho ĐRL
+    if (isDrlVault && !finalScore && !analysis.campusEvent?.isCampusEventPoster) {
+      const preset = inferLhuPvcdPreset(
+        `${finalTitle} ${params.userInstruction} ${analysis.aiSummary}`
+      );
+      finalScore = `+${preset.points} KN-PVCĐ`;
+    }
+
+    const baseTags = Array.isArray(analysis.tags) ? [...analysis.tags] : [];
+    if (isDrlVault && !baseTags.includes("pending_me") && !baseTags.includes("verified_me")) {
+      baseTags.push("pending_me");
+    }
 
     const now = new Date(nowMs);
     createdItem = await createSubjectItemInWorkspace(
@@ -409,13 +452,52 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
         note: params.userInstruction.trim() || null,
         aiSummary: analysis.aiSummary,
         scoreValue: finalScore,
-        tags: analysis.tags ?? [],
+        tags: baseTags,
         assetKey: uploaded.assetKey,
         assetMimeType: uploaded.mimeType,
         assetSizeBytes: uploaded.sizeBytes,
         capturedAt: now,
       }
     );
+
+    // Tự động đồng bộ tiến độ Điểm KN-PVCĐ sang cột mốc tốt nghiệp 4N ngay khi lưu minh chứng hoạt động
+    if (isDrlVault) {
+      try {
+        const [allDrlItems, milestones] = await Promise.all([
+          listSubjectItemsByWorkspace(db, ctx.workspaceId, {
+            subjectId: target.subject.id,
+          }),
+          getOrCreateGraduationMilestonesForWorkspace(
+            db,
+            ctx.workspaceId,
+            ctx.userId
+          ),
+        ]);
+        const pvcdMilestone = milestones.find(
+          (m) => m.key === "community_service"
+        );
+        if (pvcdMilestone) {
+          const totalVaultPvcd = extractCommunityServicePointsFromItems(
+            allDrlItems.map((it) => ({
+              title: it.title,
+              scoreValue: it.scoreValue,
+              aiSummary: it.aiSummary,
+              note: it.note,
+            }))
+          );
+          if (totalVaultPvcd > pvcdMilestone.currentValue) {
+            await updateGraduationMilestoneInWorkspace(
+              db,
+              ctx.workspaceId,
+              pvcdMilestone.id,
+              { currentValue: totalVaultPvcd }
+            );
+          }
+        }
+      } catch {
+        // Non-fatal sync
+      }
+    }
   } catch (dbErr) {
     await rollbackUploadedWorkspaceMedia(
       db,
@@ -647,3 +729,5 @@ Hãy quan sát kỹ ảnh (bảng viết, vở, ảnh chụp màn hình tin nh�
     item: toSubjectItemDTO(createdItem),
   };
 }
+
+export const analyzeAndSaveSubjectMedia = analyzeAndSaveSubjectImage;

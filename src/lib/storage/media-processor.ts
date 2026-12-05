@@ -2,6 +2,8 @@ import sharp, { type Metadata } from "sharp";
 import { validationError } from "@/lib/http/errors";
 import {
   MAX_COMPRESSED_IMAGE_BYTES,
+  MAX_UPLOAD_PDF_BYTES,
+  MAX_UPLOAD_RAW_BYTES,
   assertRawUploadSize,
   detectFileMagicBytes,
   type DetectedMediaFormat,
@@ -49,10 +51,13 @@ export async function processAndOptimizeMedia(
   rawBytes: Uint8Array,
   options?: ProcessMediaOptions
 ): Promise<ProcessedMediaResult> {
-  assertRawUploadSize(rawBytes.byteLength);
+  const allowedKinds = options?.allowedKinds ?? ["image"];
+  const initialLimit = allowedKinds.includes("pdf")
+    ? MAX_UPLOAD_PDF_BYTES
+    : MAX_UPLOAD_RAW_BYTES;
+  assertRawUploadSize(rawBytes.byteLength, initialLimit);
 
   const detected = detectFileMagicBytes(rawBytes);
-  const allowedKinds = options?.allowedKinds ?? ["image"];
 
   if (!detected) {
     throw validationError(
@@ -66,6 +71,11 @@ export async function processAndOptimizeMedia(
       : "PNG, JPEG hoặc WebP";
     throw validationError(`Tệp tải lên phải là định dạng ${label}.`);
   }
+
+  assertRawUploadSize(
+    rawBytes.byteLength,
+    detected.kind === "pdf" ? MAX_UPLOAD_PDF_BYTES : MAX_UPLOAD_RAW_BYTES
+  );
 
   if (detected.kind === "pdf") {
     return {

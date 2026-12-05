@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Báo Cáo Đồ Án Cuối Kỳ — StudyFlow AI (WorkAgent) — Đại học Lạc Hồng</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 20mm 20mm 20mm 28mm;
+    }
+    @page :first {
+      margin: 16mm 18mm 16mm 22mm;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: "Times New Roman", Times, Georgia, serif;
+      font-size: 13pt;
+      line-height: 1.42;
+      color: #111827;
+      background: #ffffff;
+    }
+    /* Cover Page */
+    .cover-page {
+      height: 263mm;
+      border: 3px double #1e3a8a;
+      padding: 16mm 14mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      text-align: center;
+      page-break-after: always;
+      position: relative;
+    }
+    .cover-inner-border {
+      position: absolute;
+      inset: 5px;
+      border: 1px solid #93c5fd;
+      pointer-events: none;
+    }
+    .cover-org {
+      font-size: 13.5pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #1e3a8a;
+      line-height: 1.45;
+    }
+    .cover-dept {
+      font-size: 12.5pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      color: #0f766e;
+      margin-top: 3px;
+    }
+    .cover-divider {
+      width: 45%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #1e3a8a, transparent);
+      margin: 10px auto 0;
+    }
+    .cover-badge {
+      display: inline-block;
+      margin-top: 20px;
+      padding: 6px 22px;
+      border: 1.5px solid #0f766e;
+      border-radius: 999px;
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 10.5pt;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: #0f766e;
+      text-transform: uppercase;
+      background: #f0fdfa;
+    }
+    .cover-title-label {
+      margin-top: 16px;
+      font-size: 18pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      color: #111827;
+      letter-spacing: 0.6px;
+    }
+    .cover-topic {
+      margin: 14px auto 0;
+      max-width: 94%;
+      padding: 14px 18px;
+      background: #f8fafc;
+      border-left: 4px solid #1e3a8a;
+      border-right: 4px solid #1e3a8a;
+      font-size: 14.5pt;
+      font-weight: bold;
+      color: #1e3a8a;
+      line-height: 1.48;
+      text-transform: uppercase;
+    }
+    .cover-sub {
+      margin-top: 10px;
+      font-size: 12pt;
+      font-style: italic;
+      color: #374151;
+    }
+    .cover-meta {
+      margin: 18px auto 0;
+      width: 92%;
+      text-align: left;
+      font-size: 12.5pt;
+    }
+    .cover-meta table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 12pt;
+    }
+    .cover-meta th, .cover-meta td {
+      border: 1px solid #cbd5e1;
+      padding: 6px 10px;
+    }
+    .cover-meta th {
+      background: #eff6ff;
+      color: #1e3a8a;
+      text-align: center;
+      font-weight: bold;
+    }
+    .cover-footer {
+      font-size: 12.5pt;
+      font-weight: bold;
+      color: #1e3a8a;
+      letter-spacing: 0.3px;
+    }
+
+    /* Typography */
+    h1.chapter {
+      font-size: 15.5pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      color: #1e3a8a;
+      border-bottom: 2px solid #1e3a8a;
+      padding-bottom: 5px;
+      margin: 0 0 12px;
+      page-break-before: always;
+      page-break-after: avoid;
+    }
+    h1.front-title {
+      font-size: 15pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      color: #1e3a8a;
+      text-align: center;
+      margin: 0 0 12px;
+      page-break-after: avoid;
+    }
+    h2 {
+      font-size: 13.5pt;
+      font-weight: bold;
+      color: #0f172a;
+      margin: 14px 0 6px;
+      page-break-after: avoid;
+    }
+    h3 {
+      font-size: 13pt;
+      font-weight: bold;
+      font-style: italic;
+      color: #1e293b;
+      margin: 10px 0 4px;
+      page-break-after: avoid;
+    }
+    p {
+      margin: 0 0 8px;
+      text-align: justify;
+    }
+    ul, ol {
+      margin: 4px 0 10px 20px;
+      padding: 0;
+    }
+    li {
+      margin-bottom: 4px;
+      text-align: justify;
+    }
+    code {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 10.5pt;
+      background: #f1f5f9;
+      padding: 1px 4px;
+      border-radius: 3px;
+      color: #0f172a;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+    .callout {
+      border-left: 4px solid #0f766e;
+      background: #f0fdfa;
+      padding: 10px 14px;
+      margin: 10px 0 12px;
+      font-size: 12pt;
+      page-break-inside: avoid;
+    }
+    .callout strong {
+      color: #0f766e;
+    }
+
+    /* Tables */
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0 14px;
+      font-size: 11.2pt;
+      line-height: 1.35;
+      page-break-inside: avoid;
+    }
+    table.data-table th, table.data-table td {
+      border: 1px solid #cbd5e1;
+      padding: 6px 8px;
+      vertical-align: top;
+      text-align: left;
+    }
+    table.data-table th {
+      background: #eff6ff;
+      color: #1e3a8a;
+      font-weight: bold;
+      text-align: center;
+    }
+    table.data-table td.center {
+      text-align: center;
+    }
+    .table-caption, .fig-caption {
+      font-size: 11.5pt;
+      font-style: italic;
+      color: #334155;
+      text-align: center;
+      margin: 4px 0 12px;
+      page-break-before: avoid;
+    }
+    .figure-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      background: #f8fafc;
+      padding: 10px;
+      margin: 10px 0 4px;
+      text-align: center;
+      page-break-inside: avoid;
+    }
+    .figure-box svg {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+    .toc-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      font-size: 12.2pt;
+      line-height: 1.6;
+    }
+    .toc-list li.lvl1 {
+      font-weight: bold;
+      color: #1e3a8a;
+      margin-top: 6px;
+    }
+    .toc-list li.lvl2 {
+      padding-left: 18px;
+      color: #1f2937;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin: 10px 0 14px;
+      page-break-inside: avoid;
+    }
+    .kpi-card {
+      border: 1px solid #cbd5e1;
+      border-top: 3px solid #0f766e;
+      border-radius: 6px;
+      padding: 8px;
+      text-align: center;
+      background: #ffffff;
+    }
+    .kpi-val {
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 15pt;
+      font-weight: 800;
+      color: #0f766e;
+    }
+    .kpi-lbl {
+      font-size: 10pt;
+      color: #475569;
+      margin-top: 2px;
+    }
+    .ref-list {
+      list-style: none;
+      margin: 6px 0;
+      padding: 0;
+      font-size: 11.8pt;
+    }
+    .ref-list li {
+      margin-bottom: 6px;
+      padding-left: 26px;
+      text-indent: -26px;
+    }
+    .meeting-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin-bottom: 9px;
+      font-size: 11.5pt;
+      page-break-inside: avoid;
+    }
+    .meeting-title {
+      font-weight: bold;
+      color: #1e3a8a;
+      margin-bottom: 4px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ======================= TRANG BÌA ======================= -->
+  <section class="cover-page">
+    <div class="cover-inner-border"></div>
+    <div>
+      <div class="cover-org">BỘ GIÁO DỤC VÀ ĐÀO TẠO<br/>TRƯỜNG ĐẠI HỌC LẠC HỒNG</div>
+      <div class="cover-dept">KHOA CÔNG NGHỆ THÔNG TIN</div>
+      <div class="cover-divider"></div>
+      <div class="cover-badge">ĐỒ ÁN CUỐI KỲ · MÔN NHẬP MÔN NGÀNH</div>
+      <div class="cover-title-label">BÁO CÁO ĐỒ ÁN MÔN HỌC</div>
+      <div class="cover-topic">
+        XÂY DỰNG NỀN TẢNG TRỢ LÝ ĐIỀU PHỐI HỌC TẬP ĐA PHƯƠNG THỨC STUDYFLOW AI (WORKAGENT) TÍCH HỢP CHUẨN ĐRL/KN-PVCĐ VÀ CV STUDIO CHO SINH VIÊN ĐẠI HỌC LẠC HỒNG
+      </div>
+      <div class="cover-sub">
+        Kiến trúc Lai Hybrid AI + Deterministic Core · 0% Trùng lịch · Chuẩn Phiếu ĐRL 3 Mục LHU · 133/133 Kiểm thử Tự động
+      </div>
+    </div>
+
+    <div class="cover-meta">
+      <p style="margin-bottom:6px;"><strong>Giảng viên hướng dẫn:</strong> Nguyễn Vũ Duy Quang</p>
+      <p style="margin-bottom:4px;"><strong>Nhóm sinh viên thực hiện (4 thành viên):</strong></p>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:10%;">STT</th>
+            <th style="width:38%;">Họ và tên</th>
+            <th style="width:22%;">MSSV</th>
+            <th style="width:30%;">Vai trò phụ trách</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="text-align:center;">1</td>
+            <td><strong>Nguyễn Thành Lộc</strong></td>
+            <td style="text-align:center;font-family:Consolas,monospace;">126000081</td>
+            <td>Nhóm trưởng · Core AI &amp; Scheduler</td>
+          </tr>
+          <tr>
+            <td style="text-align:center;">2</td>
+            <td><strong>Tống Phước Gia Phát</strong></td>
+            <td style="text-align:center;font-family:Consolas,monospace;">126000969</td>
+            <td>Đa phương thức · Camera &amp; PDF</td>
+          </tr>
+          <tr>
+            <td style="text-align:center;">3</td>
+            <td><strong>Phạm Hoàng Gia Bảo</strong></td>
+            <td style="text-align:center;font-family:Consolas,monospace;">126001165</td>
+            <td>Nghiệp vụ LHU · ĐRL &amp; ME Import</td>
+          </tr>
+          <tr>
+            <td style="text-align:center;">4</td>
+            <td><strong>Phan Minh Quân</strong></td>
+            <td style="text-align:center;font-family:Consolas,monospace;">126002534</td>
+            <td>Lộ trình 4N · CV Studio &amp; QA</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="cover-footer">ĐỒNG NAI — THÁNG 12 NĂM 2026</div>
+  </section>
+
+  <!-- ======================= LỜI CẢM ƠN & TÓM TẮT ======================= -->
+  <section>
+    <h1 class="front-title">LỜI CẢM ƠN</h1>
+    <p>
+      Nhóm chúng em xin bày tỏ lòng biết ơn chân thành đến giảng viên <strong>Nguyễn Vũ Duy Quang</strong> đã tận tình truyền đạt kiến thức nền tảng, hướng dẫn tư duy thiết kế sản phẩm phần mềm, kỹ thuật ứng dụng Trí tuệ nhân tạo có trách nhiệm (Prompt Engineering và kiểm chứng chống ảo giác) cũng như phương pháp làm việc nhóm chuyên nghiệp trong suốt học phần <strong>Nhập môn ngành</strong> tại Khoa Công nghệ Thông tin, Trường Đại học Lạc Hồng.
+    </p>
+    <p>
+      Chúng em cũng xin cảm ơn các bạn sinh viên LHU đã chia sẻ thực tế về Phiếu Đánh giá Kết quả Rèn luyện, hoạt động Kết nối – Phục vụ Cộng đồng (KN-PVCĐ) và những khó khăn trong quá trình học tín chỉ, giúp nhóm hoàn thiện nền tảng <strong>StudyFlow AI (WorkAgent)</strong> sát với nhu cầu sử dụng thực tế nhất.
+    </p>
+
+    <h1 class="front-title" style="margin-top:24px;">TÓM TẮT ĐỀ TÀI (ABSTRACT)</h1>
+    <p>
+      Sinh viên đại học theo học chế tín chỉ tại Trường Đại học Lạc Hồng phải quản lý đồng thời nhiều luồng thông tin rời rạc: thời khóa biểu và hạn chót đồ án, ảnh chụp bảng/điểm cộng cùng hàng loạt tài liệu slide PDF, Phiếu Đánh giá Rèn luyện 3 Mục gắn liền với hoạt động KN-PVCĐ, và lộ trình tích lũy 4 năm để xây dựng CV thực tập. Việc dùng công cụ rời rạc hoặc sử dụng chatbot AI thuần túy dễ dẫn tới sai sót lịch trình, thất lạc minh chứng và rủi ro <em>ảo giác AI (AI Hallucination)</em> khi tính toán số liệu.
+    </p>
+    <p>
+      Đồ án phát triển nền tảng web <strong>StudyFlow AI (WorkAgent)</strong> theo <strong>Kiến trúc Lai (Hybrid AI + Deterministic Core)</strong> trên nền Next.js 15, Supabase PostgreSQL (17 bảng, bảo mật RLS và ràng buộc <code>btree_gist</code>), Cloudflare R2 và Google Gemini 3.x (2-Phase Tool Calling). AI chỉ đảm nhận xử lý ngôn ngữ tự nhiên, nhận diện ảnh/tài liệu PDF và biên tập nội dung; mọi tính toán xếp lịch <strong>0% trùng lặp</strong>, mô phỏng <strong>What-If</strong>, <strong>Phiếu ĐRL 3 Mục LHU</strong>, <strong>GPA 4.0</strong> và dữ liệu <strong>CV Studio A4 (4 mẫu kèm mã QR Verified Proof)</strong> được thực thi bằng thuật toán TypeScript tất định. Toàn hệ thống đạt <strong>0 lỗi TypeScript</strong>, <strong>0 cảnh báo ESLint</strong>, <strong>133/133 Vitest (34/34 tệp)</strong>, <strong>25/25 AI Evals</strong> và <strong>8/8 Playwright E2E</strong>.
+    </p>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-val">0%</div>
+        <div class="kpi-lbl">Trùng lịch (btree_gist)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">133/133</div>
+        <div class="kpi-lbl">Kiểm thử Vitest PASS</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">3 Mục LHU</div>
+        <div class="kpi-lbl">Chuẩn ĐRL &amp; KN-PVCĐ</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">4 Mẫu A4</div>
+        <div class="kpi-lbl">CV Studio + QR Proof</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= MỤC LỤC ======================= -->
+  <section class="page-break">
+    <h1 class="front-title">MỤC LỤC</h1>
+    <ul class="toc-list">
+      <li class="lvl1">CHƯƠNG 1. TỔNG QUAN ĐỀ TÀI VÀ PHÂN TÍCH BÀI TOÁN</li>
+      <li class="lvl2">1.1. Đặt vấn đề từ thực tiễn sinh viên Đại học Lạc Hồng</li>
+      <li class="lvl2">1.2. So sánh giải pháp với các công cụ phổ biến</li>
+      <li class="lvl2">1.3. Mục tiêu, phạm vi và nguyên tắc bảo mật</li>
+      <li class="lvl1">CHƯƠNG 2. CƠ SỞ LÝ THUYẾT VÀ CÔNG NGHỆ SỬ DỤNG</li>
+      <li class="lvl2">2.1. Kiến trúc Lai (Hybrid AI + Deterministic Core) chống ảo giác 100%</li>
+      <li class="lvl2">2.2. Ngăn xếp công nghệ triển khai thực tế</li>
+      <li class="lvl1">CHƯƠNG 3. PHÂN TÍCH VÀ THIẾT KẾ HỆ THỐNG</li>
+      <li class="lvl2">3.1. Kiến trúc tổng thể Cloud SaaS &amp; Cô lập đa người dùng (Zero-IDOR)</li>
+      <li class="lvl2">3.2. Thiết kế thuật toán Deterministic Scheduler &amp; Mô phỏng What-If</li>
+      <li class="lvl2">3.3. Số hóa Phiếu ĐRL 3 Mục &amp; Định mức KN-PVCĐ chuẩn LHU</li>
+      <li class="lvl2">3.4. Tường lửa PII Public CV và Đồng bộ ME LHU không mật khẩu</li>
+      <li class="lvl1">CHƯƠNG 4. HIỆN THỰC HÓA CÁC PHÂN HỆ CỐT LÕI</li>
+      <li class="lvl2">4.1. Trợ lý AI Đa phương thức, Chụp ảnh trực tiếp WebRTC &amp; Tài liệu PDF</li>
+      <li class="lvl2">4.2. Điều phối Lịch học thông minh, What-If &amp; Auto-Reschedule</li>
+      <li class="lvl2">4.3. Phiếu ĐRL 3 Mục tương tác &amp; Trung tâm Đồng bộ ME LHU</li>
+      <li class="lvl2">4.4. Lộ trình 4 năm (4N), CV Studio A4 (4 mẫu) &amp; Public CV QR</li>
+      <li class="lvl1">CHƯƠNG 5. KIỂM THỬ HỆ THỐNG VÀ KIỂM CHỨNG CHỐNG ẢO GIÁC AI</li>
+      <li class="lvl2">5.1. Kết quả kiểm thử tự động 4 tầng</li>
+      <li class="lvl2">5.2. Ứng dụng Prompt Engineering (R-C-T-C-O) &amp; Hallucination Fact-Check</li>
+      <li class="lvl1">CHƯƠNG 6. KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN</li>
+      <li class="lvl1">TÀI LIỆU THAM KHẢO (CHUẨN IEEE)</li>
+      <li class="lvl1">PHỤ LỤC A. HỒ SƠ LÀM VIỆC NHÓM VÀ QUẢN LÝ DỰ ÁN (CLO 4)</li>
+    </ul>
+
+    <h2 style="margin-top:20px;">Danh mục Từ viết tắt</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width:22%;">Từ viết tắt</th>
+          <th style="width:78%;">Diễn giải đầy đủ</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td class="center"><strong>LHU</strong></td><td>Trường Đại học Lạc Hồng (Lac Hong University)</td></tr>
+        <tr><td class="center"><strong>ĐRL / KN-PVCĐ</strong></td><td>Điểm Rèn Luyện / Hoạt động Kết nối và Phục vụ Cộng đồng</td></tr>
+        <tr><td class="center"><strong>PWA / WebRTC</strong></td><td>Progressive Web App / Giao thức truy cập camera trực tiếp trên trình duyệt</td></tr>
+        <tr><td class="center"><strong>RLS / IDOR</strong></td><td>Row-Level Security / Lỗ hổng truy cập trái phép tài nguyên theo mã định danh</td></tr>
+        <tr><td class="center"><strong>PII / BYOK</strong></td><td>Thông tin định danh cá nhân / Cơ chế tự mang khóa API cá nhân mã hóa AES-256-GCM</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ======================= CHƯƠNG 1 ======================= -->
+  <section>
+    <h1 class="chapter">CHƯƠNG 1. TỔNG QUAN ĐỀ TÀI VÀ PHÂN TÍCH BÀI TOÁN</h1>
+
+    <h2>1.1. Đặt vấn đề từ thực tiễn sinh viên Đại học Lạc Hồng</h2>
+    <p>
+      Trong môi trường đào tạo tín chỉ tại Trường Đại học Lạc Hồng, sinh viên vừa phải chủ động đăng ký học phần, vừa tham gia các hoạt động Kết nối – Phục vụ Cộng đồng (KN-PVCĐ), hoàn thiện chuẩn đầu ra và chuẩn bị hồ sơ năng lực cho kỳ thực tập doanh nghiệp. Thực tế khảo sát cho thấy 4 nhóm vấn đề nổi bật làm giảm hiệu suất học tập:
+    </p>
+    <ol>
+      <li><strong>Xung đột lịch trình và vỡ kế hoạch đột xuất:</strong> Khi có lịch kiểm tra mới hoặc hội thảo của Khoa/Đoàn trường, việc sắp xếp lại các phiên tự học bằng tay rất tốn thời gian và dễ bị trùng với thời khóa biểu cố định.</li>
+      <li><strong>Thất lạc minh chứng điểm cộng và phân tán tài liệu PDF:</strong> Ảnh chụp bài làm trên bảng lấy điểm cộng và các tệp PDF slide môn học thường nằm lẫn lộn trong thư viện ảnh hoặc nhóm Zalo, gây khó khăn khi cần đối chiếu điểm cuối kỳ hoặc ôn thi gấp.</li>
+      <li><strong>Nhầm lẫn quy chế Phiếu ĐRL 3 Mục và KN-PVCĐ LHU:</strong> Nhiều sinh viên nhầm mức 40 điểm ở Mục II (hoạt động KN-PVCĐ, thưởng vượt trần tối đa +5đ = 45đ) với tổng Điểm Rèn Luyện 100 điểm, hoặc quên cập nhật tiến độ sau khi đi hội thảo (+10đ) và hiến máu/khám sức khỏe (+20đ).</li>
+      <li><strong>Bị động khi làm CV thực tập năm 3–4:</strong> Thành tích học tập (GPA 4.0, môn chuyên ngành điểm A, đồ án, chứng chỉ, ĐRL) không được lưu trữ nhất quán qua từng học kỳ, dẫn đến thiếu số liệu xác thực khi nộp CV cho nhà tuyển dụng.</li>
+    </ol>
+
+    <h2>1.2. So sánh giải pháp với các công cụ phổ biến</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width:28%;">Tiêu chí đánh giá</th>
+          <th style="width:17%;">ChatGPT / Gemini Web</th>
+          <th style="width:17%;">Google Calendar / Notion</th>
+          <th style="width:16%;">Cổng ME LHU</th>
+          <th style="width:22%;">StudyFlow AI (WorkAgent)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Chụp ảnh trực tiếp &amp; Đọc tài liệu PDF môn học</td>
+          <td class="center">Tĩnh, không lưu theo môn</td>
+          <td class="center">Không có AI đọc PDF</td>
+          <td class="center">Không hỗ trợ</td>
+          <td><strong>Có (WebRTC + PDF ≤ 15MB + Cram Sheet)</strong></td>
+        </tr>
+        <tr>
+          <td>Xếp lịch 0% trùng &amp; Tự dời khi vỡ kế hoạch</td>
+          <td class="center">Dễ bịa ngày giờ</td>
+          <td class="center">Kéo thả thủ công</td>
+          <td class="center">Chỉ xem TKB</td>
+          <td><strong>Thuật toán tất định + <code>btree_gist</code></strong></td>
+        </tr>
+        <tr>
+          <td>Mô phỏng What-If trước khi đi sự kiện trường</td>
+          <td class="center">Không</td>
+          <td class="center">Không</td>
+          <td class="center">Không</td>
+          <td><strong>Có (1 chạm chốt &amp; tự dời lịch)</strong></td>
+        </tr>
+        <tr>
+          <td>Chuẩn Phiếu ĐRL 3 Mục &amp; KN-PVCĐ LHU</td>
+          <td class="center">Dễ tính sai</td>
+          <td class="center">Tự lập công thức</td>
+          <td class="center">Chỉ tra cứu sau duyệt</td>
+          <td><strong>Chuẩn 3 Mục + tự cộng +10đ/+20đ</strong></td>
+        </tr>
+        <tr>
+          <td>Đồng bộ dữ liệu ME LHU an toàn</td>
+          <td class="center">—</td>
+          <td class="center">—</td>
+          <td class="center">Đăng nhập nội bộ</td>
+          <td><strong>Copy-Paste 0đ AI &amp; OCR (0 mật khẩu)</strong></td>
+        </tr>
+        <tr>
+          <td>Xuất CV A4 đẹp + Mã QR Verified Proof</td>
+          <td class="center">Chỉ sinh văn bản</td>
+          <td class="center">Không</td>
+          <td class="center">Không</td>
+          <td><strong>4 mẫu A4 thiết kế + Public CV QR</strong></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="table-caption">Bảng 1.1. So sánh StudyFlow AI (WorkAgent) với các công cụ quản lý học tập hiện hành.</div>
+
+    <h2>1.3. Mục tiêu, phạm vi và nguyên tắc bảo mật</h2>
+    <p>
+      Đề tài xây dựng hệ thống web Full-stack hoàn chỉnh hỗ trợ cài đặt PWA, kết nối chặt chẽ 4 trụ cột (<strong>Lịch học – Kho Môn học – ĐRL/KN-PVCĐ – Lộ trình 4 năm &amp; CV</strong>). Về mặt đạo đức và an toàn thông tin, sản phẩm hoạt động theo hướng <strong>bổ trợ</strong> cho cổng ME LHU: tuyệt đối không thu thập hay lưu trữ mật khẩu tài khoản sinh viên LHU, và áp dụng tường lửa dữ liệu cá nhân (PII Firewall) cho mọi liên kết chia sẻ công khai.
+    </p>
+  </section>
+
+  <!-- ======================= CHƯƠNG 2 ======================= -->
+  <section>
+    <h1 class="chapter">CHƯƠNG 2. CƠ SỞ LÝ THUYẾT VÀ CÔNG NGHỆ SỬ DỤNG</h1>
+
+    <h2>2.1. Kiến trúc Lai (Hybrid AI + Deterministic Core) chống ảo giác 100%</h2>
+    <p>
+      Hạn chế cốt lõi của các mô hình ngôn ngữ lớn (LLM) trong ứng dụng quản lý học tập là hiện tượng <em>ảo giác dữ liệu</em>: LLM có thể cộng sai điểm GPA, xếp trùng hai buổi học hoặc tự tạo thành tích không có thật trong CV. Nhóm giải quyết triệt để vấn đề này bằng <strong>Kiến trúc Lai hai tầng</strong>:
+    </p>
+    <ul>
+      <li><strong>Tầng Nhận thức AI (Google Gemini 3.x + Vercel AI SDK):</strong> Đảm nhận việc hiểu yêu cầu tự nhiên tiếng Việt, nhận diện ảnh chụp bảng/poster/TKB, đọc tệp PDF slide môn học và trích xuất cấu trúc chuẩn hóa bằng lược đồ <code>Zod</code>. Quy trình gọi công cụ áp dụng mô hình <strong>2-Phase Tool Calling (<code>maxSteps: 1</code>)</strong> nhằm bảo toàn chữ ký suy luận (<code>thought_signature</code>) của Gemini 3.x và giảm độ trễ phản hồi.</li>
+      <li><strong>Tầng Lõi Tất định (Deterministic TypeScript Core):</strong> Mọi nghiệp vụ đòi hỏi độ chính xác tuyệt đối — bao gồm xếp khung giờ trống 0% trùng (<code>src/lib/scheduler/</code>), tính điểm quá trình, quy đổi GPA 4.0 (<code>gpa.ts</code>), tính Phiếu ĐRL 3 Mục LHU (<code>drl.ts</code>), đối chiếu chuẩn đầu ra (<code>readiness.ts</code>) và phân tích bảng ME LHU (<code>me-parser.ts</code>) — đều chạy hoàn toàn bằng mã TypeScript tất định, không giao cho LLM tự nhẩm.</li>
+    </ul>
+
+    <h2>2.2. Ngăn xếp công nghệ triển khai thực tế</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width:24%;">Tầng hệ thống</th>
+          <th style="width:36%;">Công nghệ sử dụng</th>
+          <th style="width:40%;">Lý do lựa chọn &amp; vai trò</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Frontend &amp; PWA</strong></td>
+          <td>Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Framer Motion</td>
+          <td>Hiệu năng SSR nhanh, giao diện Bento 2.0 nhất quán Light/Dark, cài đặt PWA đa nền tảng</td>
+        </tr>
+        <tr>
+          <td><strong>CSDL &amp; Xác thực</strong></td>
+          <td>Supabase PostgreSQL, Drizzle ORM (17 bảng), Supabase Auth (<code>@supabase/ssr</code>)</td>
+          <td>Hỗ trợ RLS từng bảng, ràng buộc loại trừ <code>btree_gist</code> chống trùng giờ ở tầng CSDL</td>
+        </tr>
+        <tr>
+          <td><strong>Lưu trữ &amp; Xử lý Tệp</strong></td>
+          <td>Cloudflare R2 (<code>@aws-sdk/client-s3</code>), <code>sharp</code>, Magic Bytes Validator</td>
+          <td>Miễn phí băng thông tải xuống (0đ egress), nén ảnh WebP ≤ 400KB xóa EXIF, lưu PDF ≤ 15MB</td>
+        </tr>
+        <tr>
+          <td><strong>AI &amp; Kiểm soát Chi phí</strong></td>
+          <td>Vercel AI SDK, <code>@ai-sdk/google</code> (Gemini 3.x), <code>zod</code>, AES-256-GCM BYOK</td>
+          <td>Cơ chế dự phòng đa model, khấu trừ Atomic Quota chống chạy đua, mã hóa khóa BYOK an toàn</td>
+        </tr>
+        <tr>
+          <td><strong>Nhắc lịch chủ động</strong></td>
+          <td>Web Push (VAPID), Service Worker, Vercel Cron (<code>/api/cron/*</code>), Resend Email</td>
+          <td>Tự động nhắc trước buổi học/sự kiện 30 phút, gửi bản tin sáng/tối chống gửi trùng idempotent</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="table-caption">Bảng 2.1. Ngăn xếp công nghệ thực tế được triển khai trong StudyFlow AI (WorkAgent).</div>
+  </section>
+
+  <!-- ======================= CHƯƠNG 3 ======================= -->
+  <section>
+    <h1 class="chapter">CHƯƠNG 3. PHÂN TÍCH VÀ THIẾT KẾ HỆ THỐNG</h1>
+
+    <h2>3.1. Kiến trúc tổng thể Cloud SaaS và Cô lập dữ liệu Zero-IDOR</h2>
+    <div class="figure-box">
+      <svg viewBox="0 0 760 280" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+          </marker>
+        </defs>
+        <!-- Client Tier -->
+        <rect x="12" y="16" width="205" height="248" rx="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+        <text x="114" y="38" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e3a8a">CLIENT PWA (Next.js 15)</text>
+        <rect x="26" y="52" width="177" height="36" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+        <text x="114" y="68" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0f172a">Chat AI · Camera WebRTC</text>
+        <text x="114" y="82" text-anchor="middle" font-size="9.5" fill="#475569">Text / Voice / Ảnh / PDF ≤ 15MB</text>
+        <rect x="26" y="98" width="177" height="36" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+        <text x="114" y="114" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0f172a">Lịch 0% trùng · Kho Môn PDF</text>
+        <text x="114" y="128" text-anchor="middle" font-size="9.5" fill="#475569">What-If · Cram Sheet · GPA 4.0</text>
+        <rect x="26" y="144" width="177" height="36" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+        <text x="114" y="160" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0f172a">Phiếu ĐRL 3 Mục &amp; ME Import</text>
+        <text x="114" y="174" text-anchor="middle" font-size="9.5" fill="#475569">KN-PVCĐ (+10/+20đ) · Copy-Paste</text>
+        <rect x="26" y="190" width="177" height="58" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+        <text x="114" y="208" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0f172a">Lộ trình 4N &amp; CV Studio A4</text>
+        <text x="114" y="222" text-anchor="middle" font-size="9.5" fill="#475569">4 Mẫu CV đẹp · Public CV /p/[slug]</text>
+        <text x="114" y="236" text-anchor="middle" font-size="9.5" fill="#0f766e">Mã QR Verified Proof · Web Push</text>
+
+        <!-- Server / Hybrid Core -->
+        <rect x="255" y="16" width="245" height="248" rx="10" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5"/>
+        <text x="377" y="38" text-anchor="middle" font-size="12" font-weight="bold" fill="#0f766e">SERVER · KIẾN TRÚC LAI</text>
+        <rect x="270" y="50" width="215" height="34" rx="6" fill="#ffffff" stroke="#5eead4"/>
+        <text x="377" y="65" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0f172a">Auth &amp; Zero-IDOR Tenant Guard</text>
+        <text x="377" y="79" text-anchor="middle" font-size="9.2" fill="#475569">requireWorkspaceContext + Atomic Quota</text>
+
+        <rect x="270" y="94" width="215" height="62" rx="6" fill="#fef3c7" stroke="#d97706"/>
+        <text x="377" y="111" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#92400e">Tầng Nhận thức AI (Gemini 3.x)</text>
+        <text x="377" y="126" text-anchor="middle" font-size="9.5" fill="#78350f">2-Phase Tool Calling (maxSteps: 1)</text>
+        <text x="377" y="140" text-anchor="middle" font-size="9.5" fill="#78350f">Vision OCR · Native PDF · Zod Schema</text>
+
+        <rect x="270" y="166" width="215" height="82" rx="6" fill="#dcfce7" stroke="#15803d"/>
+        <text x="377" y="183" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#166534">Tầng Lõi Tất định (0% Ảo giác)</text>
+        <text x="377" y="198" text-anchor="middle" font-size="9.5" fill="#14532d">• Deterministic Scheduler (0% trùng)</text>
+        <text x="377" y="212" text-anchor="middle" font-size="9.5" fill="#14532d">• LHU ĐRL 3 Mục + KN-PVCĐ + GPA 4.0</text>
+        <text x="377" y="226" text-anchor="middle" font-size="9.5" fill="#14532d">• ME Parser 0đ AI + CV HTML Renderer</text>
+        <text x="377" y="240" text-anchor="middle" font-size="9.5" fill="#14532d">• Public CV PII Firewall (Allowlist)</text>
+
+        <!-- Cloud Infrastructure -->
+        <rect x="538" y="16" width="210" height="248" rx="10" fill="#f8fafc" stroke="#475569" stroke-width="1.5"/>
+        <text x="643" y="38" text-anchor="middle" font-size="12" font-weight="bold" fill="#334155">HẠ TẦNG CLOUD &amp; DỮ LIỆU</text>
+        <rect x="552" y="54" width="182" height="62" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+        <text x="643" y="72" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0f172a">Supabase PostgreSQL</text>
+        <text x="643" y="87" text-anchor="middle" font-size="9.5" fill="#475569">17 Bảng Drizzle · RLS 17/17</text>
+        <text x="643" y="102" text-anchor="middle" font-size="9.5" fill="#475569">Exclusion Index btree_gist</text>
+
+        <rect x="552" y="128" width="182" height="56" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+        <text x="643" y="146" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0f172a">Cloudflare R2 Storage</text>
+        <text x="643" y="161" text-anchor="middle" font-size="9.5" fill="#475569">WebP ≤ 400KB · PDF ≤ 15MB</text>
+        <text x="643" y="175" text-anchor="middle" font-size="9.5" fill="#475569">Zero-IDOR Proxy /api/uploads</text>
+
+        <rect x="552" y="196" width="182" height="52" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+        <text x="643" y="214" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0f172a">Cloud Cron &amp; Push / Email</text>
+        <text x="643" y="229" text-anchor="middle" font-size="9.5" fill="#475569">Web Push VAPID · Resend</text>
+        <text x="643" y="242" text-anchor="middle" font-size="9.5" fill="#475569">Idempotent referenceKey</text>
+
+        <!-- Arrows -->
+        <line x1="217" y1="125" x2="253" y2="125" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+        <line x1="500" y1="88" x2="536" y2="88" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+        <line x1="500" y1="156" x2="536" y2="156" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+        <line x1="500" y1="222" x2="536" y2="222" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+      </svg>
+    </div>
+    <div class="fig-caption">Hình 3.1. Kiến trúc tổng thể hệ thống StudyFlow AI (WorkAgent) kết hợp AI đa phương thức và Lõi tất định.</div>
+
+    <p>
+      Toàn bộ 17 bảng trong PostgreSQL (chia thành 4 nhóm: <em>Tài khoản &amp; Quota</em>, <em>Lịch trình &amp; Thông báo</em>, <em>Kho Môn học &amp; Minh chứng R2</em>, <em>Chuẩn đầu ra &amp; Public CV</em>) đều gắn khóa ngoại <code>workspace_id</code> và bật bảo mật Row-Level Security (RLS) nhằm ngăn chặn hoàn toàn lỗ hổng truy cập chéo dữ liệu (Zero-IDOR).
+    </p>
+
+    <h2>3.2. Thiết kế thuật toán Deterministic Scheduler &amp; Mô phỏng What-If</h2>
+    <p>
+      Khi sinh viên nhập mục tiêu (ví dụ: <em>"Ôn thi cuối kỳ Toán rời rạc trước thứ 6 tuần sau"</em>) hoặc dán ảnh đề bài/poster sự kiện, hệ thống thực thi theo quy trình tất định: (1) Đọc toàn bộ khối cố định <code>fixed_blocks</code> và giờ ngủ theo múi giờ <code>Asia/Ho_Chi_Minh</code>; (2) Chia đầu việc theo Backward Planning ưu tiên khung giờ trống phù hợp với sở thích học tập; (3) Kiểm định <code>invariantCheck</code> bảo đảm 0% trùng lặp trước khi mở giao dịch Postgres. Ở chế độ <strong>What-If Dry-Run</strong>, bộ lập lịch chỉ chạy mô phỏng trong bộ nhớ để trả về danh sách phiên cần dời và cảnh báo quá tải (nếu thiếu phút), chỉ ghi vào CSDL khi sinh viên bấm xác nhận.
+    </p>
+
+    <h2>3.3. Số hóa Phiếu ĐRL 3 Mục &amp; Định mức KN-PVCĐ chuẩn LHU</h2>
+    <div class="figure-box">
+      <svg viewBox="0 0 740 165" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">
+        <rect x="10" y="14" width="210" height="106" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+        <text x="115" y="34" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e3a8a">MỤC I · CHẤP HÀNH (0–40đ)</text>
+        <text x="22" y="56" font-size="10" fill="#1e293b">• Không vi phạm pháp luật: +20đ</text>
+        <text x="22" y="74" font-size="10" fill="#1e293b">• Không vi phạm quy định trường: +20đ</text>
+        <text x="22" y="96" font-size="9.5" font-style="italic" fill="#475569">Mặc định: 40đ nếu không vi phạm</text>
+
+        <text x="232" y="72" text-anchor="middle" font-size="18" font-weight="bold" fill="#334155">+</text>
+
+        <rect x="245" y="14" width="245" height="106" rx="8" fill="#fff1f2" stroke="#e11d48" stroke-width="1.5"/>
+        <text x="367" y="34" text-anchor="middle" font-size="11" font-weight="bold" fill="#9f1239">MỤC II · KN-PVCĐ (0–40đ, MAX 45đ)</text>
+        <text x="257" y="55" font-size="10" fill="#1e293b">• Tham dự / ngồi nghe: +10đ / hoạt động</text>
+        <text x="257" y="73" font-size="10" fill="#1e293b">• Hiến máu / khám sức khỏe: +20đ</text>
+        <text x="257" y="92" font-size="9.8" font-weight="bold" fill="#047857">• Vượt 40đ: thưởng tối đa +5đ (= 45đ)</text>
+        <text x="257" y="109" font-size="9.2" fill="#475569">Tự động cộng đồng bộ sang tab 4N</text>
+
+        <text x="502" y="72" text-anchor="middle" font-size="18" font-weight="bold" fill="#334155">+</text>
+
+        <rect x="515" y="14" width="215" height="106" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.5"/>
+        <text x="622" y="34" text-anchor="middle" font-size="11" font-weight="bold" fill="#3730a3">MỤC III · CHỌN 1/4 (0–20đ)</text>
+        <text x="526" y="55" font-size="9.8" fill="#1e293b">1. BCS lớp / BCH Chi đoàn, Chi hội</text>
+        <text x="526" y="71" font-size="9.8" fill="#1e293b">2. BCH Đoàn TN Khoa / Liên chi hội</text>
+        <text x="526" y="87" font-size="9.8" fill="#1e293b">3. BCH Đoàn trường / Chủ nhiệm CLB</text>
+        <text x="526" y="103" font-size="9.8" fill="#1e293b">4. Thành tích đặc biệt (có giấy khen)</text>
+
+        <rect x="10" y="130" width="720" height="28" rx="6" fill="#0f766e"/>
+        <text x="370" y="148" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#ffffff">
+          TỔNG ĐRL = min(100, Mục I + min(45, KN-PVCĐ) + Mục III)  ·  6 Bậc: Xuất sắc (≥90) · Tốt (80) · Khá (65) · TB (50) · Yếu (35) · Kém (&lt;35)
+        </text>
+      </svg>
+    </div>
+    <div class="fig-caption">Hình 3.2. Mô hình tính điểm Phiếu ĐRL 3 Mục và quy đổi KN-PVCĐ chuẩn Đại học Lạc Hồng.</div>
+
+    <h2>3.4. Tường lửa PII Public CV và Đồng bộ ME LHU không mật khẩu</h2>
+    <p>
+      Trang hồ sơ công khai <code>/p/[slug]</code> tuân thủ kiến trúc <strong>Whitelist-Only</strong> (<code>PublicPortfolioDTO</code>): chỉ hiển thị các học phần, mốc tốt nghiệp và ảnh minh chứng được sinh viên chủ động chọn công khai, bảo vệ tùy chọn bằng mã PIN băm <code>scrypt</code> và cơ chế giới hạn 5 lần nhập sai/15 phút. Đối với cổng <strong>ME LHU</strong>, thay vì yêu cầu sinh viên cung cấp mật khẩu, hệ thống triển khai <strong>Copy-Paste Parser thuần TypeScript (0đ AI)</strong> kết hợp <strong>OCR ảnh chụp màn hình Me App</strong> và thuật toán khử trùng lặp, đồng thời dự phòng sẵn giao diện <code>LhuSyncAdapter</code> cho tương lai.
+    </p>
+  </section>
+
+  <!-- ======================= CHƯƠNG 4 ======================= -->
+  <section>
+    <h1 class="chapter">CHƯƠNG 4. HIỆN THỰC HÓA CÁC PHÂN HỆ CỐT LÕI</h1>
+
+    <h2>4.1. Trợ lý AI Đa phương thức, Chụp trực tiếp WebRTC &amp; Tài liệu PDF</h2>
+    <ul>
+      <li><strong>Chụp trực tiếp trên trình duyệt (<code>CameraCaptureModal.tsx</code>):</strong> Tích hợp WebRTC <code>getUserMedia</code> hoạt động mượt trên máy tính, PWA lẫn điện thoại; hỗ trợ lật camera trước/sau, lưới căn bảng 3×3, nén khung hình &lt; 4MB và tự động fallback sang camera hệ thống khi chưa cấp quyền.</li>
+      <li><strong>Tải và đọc tài liệu PDF môn học (≤ 15MB):</strong> Nút máy ảnh trong khung Chat AI mở menu 1 chạm gồm 3 tác vụ (<em>Chụp ảnh trực tiếp</em>, <em>Chọn ảnh từ máy</em>, <em>Tải tài liệu PDF</em>). Tệp PDF được kiểm tra Magic Bytes (<code>%PDF-</code>), lưu vào <code>workspaces/{wsId}/documents/{uuid}.pdf</code> trên Cloudflare R2 và gửi trực tiếp cho Gemini để phân loại môn, tóm tắt trọng tâm và phát hiện deadline bài tập.</li>
+      <li><strong>Kho Môn học &amp; AI Cram Sheet:</strong> Các tệp PDF hiển thị dưới dạng <em>Document Card</em> có nút <strong>Xem trước PDF trực tuyến</strong> trong modal và nút tải xuống; tính năng <strong>AI Cram Sheet</strong> tổng hợp đề cương ôn thi từ cả ảnh chụp bảng lẫn tóm tắt tài liệu PDF đã lưu.</li>
+    </ul>
+
+    <h2>4.2. Điều phối Lịch học thông minh, What-If &amp; Auto-Reschedule</h2>
+    <p>
+      Hệ thống hỗ trợ quét ảnh Thời khóa biểu (kèm nút chụp trực tiếp TKB) để tạo tự động khung giờ cố định và danh sách môn học kèm phòng/giảng viên. Khi sinh viên hỏi thử tham gia hội thảo hoặc bận đột xuất, cơ chế <strong>What-If</strong> mô phỏng ảnh hưởng lên các hạn chót trước khi chốt; nút <strong>Vỡ kế hoạch (Auto-Reschedule)</strong> tự động dời toàn bộ phiên bị trùng hoặc bỏ lỡ sang các khung giờ trống mới với cam kết 0% trùng lịch.
+    </p>
+
+    <h2>4.3. Phiếu ĐRL 3 Mục tương tác &amp; Trung tâm Đồng bộ ME LHU</h2>
+    <p>
+      Tab <strong>ĐRL</strong> (<code>ActivitiesWorkspace.tsx</code>) hiển thị thanh điểm tổng 0–100 với đầy đủ 6 mốc phân loại LHU và 3 thẻ tương tác cho Mục I, Mục II (tự hiện nhãn <em>+Xđ vượt trần</em> khi KN-PVCĐ &gt; 40đ) và Mục III (chọn 1 trong 4 nhóm). Khi thêm hoạt động mới, sinh viên có thể chọn nhanh định mức LHU (<strong>Tham dự +10đ</strong> / <strong>Hiến máu, khám sức khỏe +20đ</strong>) hoặc mở <strong>Đồng bộ ME LHU</strong> (<code>LhuSmartImportModal.tsx</code>) để dán bảng copy từ <code>me.lhu.edu.vn</code> hoặc quét ảnh Me App mà không bị cộng trùng. Mọi cập nhật tự động đồng bộ sang cột mốc KN-PVCĐ tại tab <strong>4N</strong>.
+    </p>
+
+    <h2>4.4. Lộ trình 4 năm (4N), CV Studio A4 (4 mẫu) &amp; Public CV QR</h2>
+    <p>
+      Mô-đun <strong>CV Studio A4</strong> (<code>PortfolioModal.tsx</code> và <code>render-cv-html.ts</code>) trích xuất 100% số liệu thật (GPA 4.0, tín chỉ, môn tiêu biểu, đồ án, chứng chỉ, ĐRL 3 Mục, KN-PVCĐ) và dựng thành <strong>4 mẫu CV A4</strong> chuẩn in PDF vector có <em>Xem trước A4 trực tiếp</em>, đổi bảng màu nhấn, tùy chỉnh liên hệ in cục bộ và tự động chèn mã <strong>QR Verified Proof</strong>:
+    </p>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width:18%;">Mã mẫu</th>
+          <th style="width:26%;">Tên mẫu CV A4</th>
+          <th style="width:56%;">Đặc điểm bố cục và nhóm ngành phù hợp</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="center"><code>sky-blue-pill</code></td>
+          <td><strong>Mẫu 1 · Xanh Dương Pill</strong></td>
+          <td>2 cột bất đối xứng (sidebar xanh dương <code>#4A80B8</code> + banner tên bo tròn góc phải + tiêu đề pill trắng). Trẻ trung, phù hợp CNTT, Marketing, Truyền thông.</td>
+        </tr>
+        <tr>
+          <td class="center"><code>warm-beige-pill</code></td>
+          <td><strong>Mẫu 2 · Vàng Kem Thanh Lịch</strong></td>
+          <td>Sidebar vàng kem cát bo tròn đỉnh, khung tiêu đề cột phải viền nâu ấm. Thanh lịch, phù hợp Quản trị, Tài chính, Ngôn ngữ, Thiết kế nội dung.</td>
+        </tr>
+        <tr>
+          <td class="center"><code>monochrome-capsule</code></td>
+          <td><strong>Mẫu 3 · Đen Trắng Studio</strong></td>
+          <td>Cột trái nền đen chứa viên nang dọc gradient xám-đen và 4 badge công cụ vuông đen chữ trắng; tương phản cao, ấn tượng cho Kỹ sư phần mềm, UI/UX, Đồ họa.</td>
+        </tr>
+        <tr>
+          <td class="center"><code>navy-wave-split</code></td>
+          <td><strong>Mẫu 4 · Xanh Navy Sóng</strong></td>
+          <td>Hero xanh Navy đậm kết hợp đường cong sóng SVG chia 2 cột đảo ngược và thẻ tiêu đề trắng sát mép phải. Chững chạc cho Kỹ thuật, Kinh doanh, Tư vấn.</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="table-caption">Bảng 4.1. Bốn mẫu CV A4 thiết kế chuẩn in vector tích hợp trong CV Studio.</div>
+  </section>
+
+  <!-- ======================= CHƯƠNG 5 ======================= -->
+  <section>
+    <h1 class="chapter">CHƯƠNG 5. KIỂM THỬ HỆ THỐNG VÀ KIỂM CHỨNG CHỐNG ẢO GIÁC AI</h1>
+
+    <h2>5.1. Kết quả kiểm thử tự động 4 tầng</h2>
+    <p>
+      Toàn bộ hệ thống được kiểm chứng bằng quy trình kiểm thử tự động 4 tầng trước khi đóng gói bảo vệ đồ án, bảo đảm cả thuật toán tất định, bảo mật đa người dùng trên Supabase thật lẫn giao diện người dùng:
+    </p>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width:20%;">Tầng kiểm thử</th>
+          <th style="width:24%;">Lệnh / Công cụ</th>
+          <th style="width:18%;">Kết quả</th>
+          <th style="width:38%;">Nội dung xác minh tiêu biểu</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1. Kiểm tra tĩnh</strong></td>
+          <td><code>tsc --noEmit</code><br/><code>next lint</code></td>
+          <td class="center"><strong style="color:#047857;">PASS<br/>(0 lỗi)</strong></td>
+          <td>Kiểm tra kiểu nghiêm ngặt toàn bộ DTO, Drizzle Schema, API Routes và React Components</td>
+        </tr>
+        <tr>
+          <td><strong>2. Unit &amp; Live Integration</strong></td>
+          <td><code>vitest run</code><br/>(34 tệp kiểm thử)</td>
+          <td class="center"><strong style="color:#047857;">PASS<br/>(133/133)</strong></td>
+          <td>Scheduler 0% trùng, PDF Magic Bytes 15MB, Phiếu ĐRL 3 Mục LHU &amp; thưởng vượt trần 45đ, ME Parser chống trùng, 4 mẫu CV XSS-safe, Live Supabase RLS 17/17 + IDOR + Atomic Quota + R2 + Cron</td>
+        </tr>
+        <tr>
+          <td><strong>3. AI Evals</strong></td>
+          <td><code>npm run eval:ai</code></td>
+          <td class="center"><strong style="color:#047857;">PASS<br/>(25/25)</strong></td>
+          <td>Kiểm chứng gọi đúng tool, trích xuất hạn nộp, giữ vững nguyên tắc không bịa lịch/điểm</td>
+        </tr>
+        <tr>
+          <td><strong>4. Playwright E2E</strong></td>
+          <td><code>playwright test</code></td>
+          <td class="center"><strong style="color:#047857;">PASS<br/>(8/8)</strong></td>
+          <td>Kiểm tra luồng đăng nhập, chuyển Workspace, Public CV <code>/p/[slug]</code>, phân quyền <code>/admin</code></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="table-caption">Bảng 5.1. Tổng hợp kết quả kiểm thử tự động 4 tầng trên mã nguồn bản cuối kỳ.</div>
+
+    <h2>5.2. Ứng dụng Prompt Engineering &amp; Hallucination Fact-Check</h2>
+    <div class="callout">
+      <strong>Chuẩn hóa Prompt 5 thành phần (Role – Context – Task – Constraint – Output):</strong> Mọi lời gọi Gemini trong hệ thống đều khai báo tường minh vai trò (<em>Role</em>), ngữ cảnh dữ liệu thật theo múi giờ Việt Nam (<em>Context</em>), tác vụ cụ thể (<em>Task</em>), ràng buộc cấm bịa số liệu (<em>Constraint</em>) và định dạng đầu ra <code>Zod</code> bắt buộc (<em>Output</em>).
+    </div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width:24%;">Kịch bản rủi ro ảo giác AI</th>
+          <th style="width:38%;">Biện pháp phòng ngừa kỹ thuật đã cài đặt</th>
+          <th style="width:38%;">Kết quả kiểm chứng thực tế</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>AI tự xếp trùng lịch học hoặc đè lên giờ ngủ</td>
+          <td>Cấm AI ghi trực tiếp <code>study_sessions</code>; bắt buộc chạy <code>planTasksDeterministically</code> + chỉ mục <code>btree_gist</code> trên Postgres</td>
+          <td>0% trùng lịch trên toàn bộ bài test đơn vị và kiểm thử đồng thời Postgres</td>
+        </tr>
+        <tr>
+          <td>AI tính sai ĐRL / vượt trần Mục II KN-PVCĐ LHU</td>
+          <td>Tính bằng hàm thuần <code>computeDrlSummary</code> theo <code>lhu-rules.ts</code> (Mục I 40đ + <code>min(45, KN-PVCĐ)</code> + Mục III 20đ ≤ 100đ)</td>
+          <td>Pass 100% các trường hợp biên trong <code>tests/lhu-drl.test.ts</code> (6 bậc xếp loại)</td>
+        </tr>
+        <tr>
+          <td>AI bịa GPA, chứng chỉ hoặc công nghệ trong CV</td>
+          <td>Toàn bộ số liệu CV gom tất định từ DB; AI chỉ được viết đúng 1 đoạn tóm tắt ≤ 85 từ dựa trên dữ liệu truyền vào</td>
+          <td>Pass 100% kiểm chứng <code>cv-templates.test.ts</code> (kèm thoát mã HTML chống XSS)</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="table-caption">Bảng 5.2. Kiểm chứng các kịch bản chống ảo giác AI (Hallucination Fact-Check).</div>
+  </section>
+
+  <!-- ======================= CHƯƠNG 6 & TÀI LIỆU THAM KHẢO ======================= -->
+  <section>
+    <h1 class="chapter">CHƯƠNG 6. KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN</h1>
+
+    <h2>6.1. Kết luận</h2>
+    <p>
+      Qua 6 tuần thực hiện đồ án học phần <strong>Nhập môn ngành</strong>, nhóm đã hoàn thiện nền tảng <strong>StudyFlow AI (WorkAgent)</strong> với đầy đủ 4 trụ cột phục vụ trực tiếp cho sinh viên Trường Đại học Lạc Hồng: điều phối lịch học 0% trùng lặp, chụp ảnh trực tiếp và lưu trữ tài liệu PDF môn học, số hóa chính xác Phiếu ĐRL 3 Mục &amp; KN-PVCĐ kèm đồng bộ an toàn từ ME LHU, và xuất CV A4 theo 4 mẫu thiết kế hiện đại có mã QR Verified Proof. Hệ thống đạt độ tin cậy cao với <strong>133/133 kiểm thử Vitest</strong>, <strong>0 lỗi TypeScript/ESLint</strong> và sẵn sàng chạy demo trực tiếp ngay trên lớp.
+    </p>
+
+    <h2>6.2. Hạn chế và hướng phát triển</h2>
+    <ul>
+      <li><strong>Tích hợp OAuth chính thức với ME LHU:</strong> Hiện hệ thống sử dụng phương án Copy-Paste 0đ AI và OCR Me App để đảm bảo an toàn tài khoản sinh viên; nhóm đã thiết kế sẵn giao diện <code>LhuSyncAdapter</code> để sẵn sàng kết nối chính thức nếu được Trung tâm CNTT LHU (IRC) cấp phép API/SSO trong tương lai.</li>
+      <li><strong>Mở rộng tài liệu Office &amp; mẫu Public Portfolio:</strong> Trong các phiên bản tiếp theo, nhóm dự kiến bổ sung phân tích trực tiếp tệp <code>.docx</code>/<code>.pptx</code> và thiết kế thêm các bố cục mới cho trang Public Portfolio <code>/p/[slug]</code>.</li>
+    </ul>
+
+    <h1 class="front-title" style="margin-top:24px;text-align:left;border-bottom:2px solid #1e3a8a;padding-bottom:4px;">TÀI LIỆU THAM KHẢO (CHUẨN IEEE)</h1>
+    <ul class="ref-list">
+      <li>[1] Trường Đại học Lạc Hồng, <em>Quyết định số 226/QĐ-ĐHLH về Quy định hoạt động Kết nối và Phục vụ Cộng đồng của người học và Thông báo số 1742/TB-ĐHLH về điểm quy đổi hoạt động KN-PVCĐ</em>, Đồng Nai, 2023.</li>
+      <li>[2] Trường Đại học Lạc Hồng, <em>Phiếu Đánh giá Kết quả Rèn luyện người học (Thang điểm 100 — 3 Mục)</em>, Phòng Công tác Sinh viên LHU, 2024.</li>
+      <li>[3] Bộ Giáo dục và Đào tạo, <em>Thông tư số 16/2015/TT-BGDĐT ban hành Quy chế đánh giá kết quả rèn luyện của người học trình độ đại học hệ chính quy</em>, Hà Nội, 2015.</li>
+      <li>[4] Vercel Inc., <em>Next.js 15 App Router &amp; Vercel AI SDK Documentation</em>, 2025. [Trực tuyến]. Địa chỉ: https://nextjs.org/docs và https://sdk.vercel.ai/docs</li>
+      <li>[5] Supabase Inc., <em>PostgreSQL Row Level Security &amp; Exclusion Constraints (btree_gist) Documentation</em>, 2025. [Trực tuyến]. Địa chỉ: https://supabase.com/docs</li>
+      <li>[6] Cloudflare Inc., <em>Cloudflare R2 S3-Compatible Object Storage Documentation</em>, 2025. [Trực tuyến]. Địa chỉ: https://developers.cloudflare.com/r2/</li>
+    </ul>
+  </section>
+
+  <!-- ======================= PHỤ LỤC A: LÀM VIỆC NHÓM (CLO 4) ======================= -->
+  <section>
+    <h1 class="chapter">PHỤ LỤC A. HỒ SƠ LÀM VIỆC NHÓM VÀ QUẢN LÝ DỰ ÁN (CLO 4)</h1>
+
+    <h2>A.1. Phân công công việc &amp; Ma trận trách nhiệm WBS/RACI (4 thành viên)</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width:9%;">WBS</th>
+          <th style="width:37%;">Gói công việc chính</th>
+          <th style="width:12%;">Lộc<br/>(00081)</th>
+          <th style="width:12%;">Phát<br/>(00969)</th>
+          <th style="width:12%;">Bảo<br/>(01165)</th>
+          <th style="width:12%;">Quân<br/>(02534)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td class="center">W1</td><td>Khảo sát bài toán sinh viên LHU &amp; Quy chế Phiếu ĐRL 3 Mục</td><td class="center">A</td><td class="center">C</td><td class="center"><strong>R</strong></td><td class="center">C</td></tr>
+        <tr><td class="center">W2</td><td>Kiến trúc Cloud SaaS, 17 bảng Postgres, RLS Zero-IDOR &amp; Quota</td><td class="center"><strong>R/A</strong></td><td class="center">C</td><td class="center">C</td><td class="center">C</td></tr>
+        <tr><td class="center">W3</td><td>Lõi Deterministic Scheduler (0% trùng), What-If &amp; Auto-Reschedule</td><td class="center"><strong>R/A</strong></td><td class="center">I</td><td class="center">C</td><td class="center">C</td></tr>
+        <tr><td class="center">W4</td><td>AI Chat Đa phương thức, Camera trực tiếp WebRTC &amp; PDF ≤ 15MB</td><td class="center">C</td><td class="center"><strong>R/A</strong></td><td class="center">I</td><td class="center">C</td></tr>
+        <tr><td class="center">W5</td><td>Kho Môn học, PDF Viewer nội tuyến, GPA 4.0 &amp; AI Cram Sheet</td><td class="center">C</td><td class="center"><strong>R/A</strong></td><td class="center">C</td><td class="center">I</td></tr>
+        <tr><td class="center">W6</td><td>Bộ quy tắc <code>lhu-rules.ts</code>, Phiếu ĐRL 3 Mục &amp; Đồng bộ ME LHU</td><td class="center">C</td><td class="center">I</td><td class="center"><strong>R/A</strong></td><td class="center">C</td></tr>
+        <tr><td class="center">W7</td><td>Lộ trình 4N, CV Studio A4 (4 mẫu) &amp; Public CV + QR Verified Proof</td><td class="center">C</td><td class="center">C</td><td class="center">I</td><td class="center"><strong>R/A</strong></td></tr>
+        <tr><td class="center">W8</td><td>Kiểm thử 4 tầng (133 Vitest, 25 AI Evals, 8 E2E) &amp; Soát lỗi QA</td><td class="center">C</td><td class="center">C</td><td class="center">C</td><td class="center"><strong>R/A</strong></td></tr>
+        <tr><td class="center">W9</td><td>Hoàn thiện Báo cáo PDF cuối kỳ &amp; Diễn tập Demo trực tiếp 4 người</td><td class="center"><strong>R/A</strong></td><td class="center"><strong>R</strong></td><td class="center"><strong>R</strong></td><td class="center"><strong>R</strong></td></tr>
+      </tbody>
+    </table>
+    <div class="table-caption">Bảng A.1. Ma trận phân công WBS/RACI (R: Thực hiện chính · A: Nghiệm thu · C: Góp ý · I: Cập nhật).</div>
+
+    <h2>A.2. Biểu đồ tiến độ thực hiện 6 tuần (26/10/2026 – 05/12/2026)</h2>
+    <div class="figure-box">
+      <svg viewBox="0 0 740 188" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">
+        <rect x="0" y="0" width="740" height="28" fill="#eff6ff"/>
+        <text x="14" y="18" font-size="10.5" font-weight="bold" fill="#1e3a8a">Giai đoạn công việc</text>
+        <text x="315" y="18" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e3a8a">Tuần 1</text>
+        <text x="390" y="18" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e3a8a">Tuần 2</text>
+        <text x="465" y="18" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e3a8a">Tuần 3</text>
+        <text x="540" y="18" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e3a8a">Tuần 4</text>
+        <text x="615" y="18" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e3a8a">Tuần 5</text>
+        <text x="690" y="18" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e3a8a">Tuần 6</text>
+
+        <!-- Vertical grid -->
+        <line x1="278" y1="0" x2="278" y2="188" stroke="#cbd5e1"/>
+        <line x1="353" y1="0" x2="353" y2="188" stroke="#e2e8f0"/>
+        <line x1="428" y1="0" x2="428" y2="188" stroke="#e2e8f0"/>
+        <line x1="503" y1="0" x2="503" y2="188" stroke="#e2e8f0"/>
+        <line x1="578" y1="0" x2="578" y2="188" stroke="#e2e8f0"/>
+        <line x1="653" y1="0" x2="653" y2="188" stroke="#e2e8f0"/>
+
+        <!-- Rows -->
+        <text x="12" y="48" font-size="10" fill="#0f172a">1. Khảo sát LHU &amp; Chốt kiến trúc (W1)</text>
+        <rect x="282" y="36" width="68" height="16" rx="4" fill="#2563eb"/>
+
+        <text x="12" y="74" font-size="10" fill="#0f172a">2. Hạ tầng Postgres 17 bảng, RLS &amp; R2 (W2)</text>
+        <rect x="356" y="62" width="70" height="16" rx="4" fill="#0f766e"/>
+
+        <text x="12" y="100" font-size="10" fill="#0f172a">3. Scheduler 0% trùng, What-If &amp; Push (W3)</text>
+        <rect x="431" y="88" width="70" height="16" rx="4" fill="#0891b2"/>
+
+        <text x="12" y="126" font-size="10" fill="#0f172a">4. Kho Môn, 4N, Public CV QR &amp; PII (W4–W7)</text>
+        <rect x="506" y="114" width="70" height="16" rx="4" fill="#4f46e5"/>
+
+        <text x="12" y="152" font-size="10" fill="#0f172a">5. Camera/PDF, ĐRL 3 Mục, ME &amp; 4 Mẫu CV</text>
+        <rect x="581" y="140" width="70" height="16" rx="4" fill="#e11d48"/>
+
+        <text x="12" y="178" font-size="10" fill="#0f172a">6. Kiểm thử 133 tests, Báo cáo PDF &amp; Demo</text>
+        <rect x="656" y="166" width="76" height="16" rx="4" fill="#059669"/>
+      </svg>
+    </div>
+    <div class="fig-caption">Hình A.1. Biểu đồ Gantt tiến độ thực hiện đồ án trong 6 tuần (100% đúng hạn).</div>
+
+    <h2>A.3. Tóm tắt 5 Biên bản họp nhóm tiêu biểu</h2>
+    <div class="meeting-box">
+      <div class="meeting-title">Buổi 01 (28/10/2026) — Khởi động đề tài &amp; Khảo sát sinh viên LHU (Tham dự: 4/4)</div>
+      Chốt đề tài StudyFlow AI (WorkAgent) theo Kiến trúc Lai chống ảo giác; phân công Bảo thu thập Phiếu ĐRL 3 Mục LHU, Lộc thiết kế kiến trúc, Phát phụ trách đa phương thức, Quân phụ trách Lộ trình 4N &amp; CV.
+    </div>
+    <div class="meeting-box">
+      <div class="meeting-title">Buổi 02 (06/11/2026) — Chốt CSDL 17 bảng, Bảo mật &amp; Nguyên tắc Đồng bộ ME LHU (Tham dự: 4/4)</div>
+      Thống nhất không yêu cầu mật khẩu ME LHU mà dùng Copy-Paste Parser 0đ AI + OCR Me App; khóa cơ chế Zero-IDOR trên Supabase Postgres và nén ảnh WebP ≤ 400KB trên Cloudflare R2.
+    </div>
+    <div class="meeting-box">
+      <div class="meeting-title">Buổi 03 (18/11/2026) — Review lõi Scheduler &amp; Bổ sung Camera trực tiếp + PDF (Tham dự: 4/4)</div>
+      Nghiệm thu What-If &amp; Auto-Reschedule 0% trùng; bổ sung Camera WebRTC, tải/xem tài liệu PDF ≤ 15MB cho AI Cram Sheet và chuẩn hóa hoàn toàn Phiếu ĐRL 3 Mục LHU (+10đ/+20đ KN-PVCĐ).
+    </div>
+    <div class="meeting-box">
+      <div class="meeting-title">Buổi 04 (01/12/2026) — Chốt 4 mẫu CV Studio A4 &amp; Nghiệm thu kiểm thử 133/133 (Tham dự: 4/4)</div>
+      Hoàn thiện 4 mẫu CV A4 Live Preview gắn QR Verified Proof; chạy xanh 100% bộ kiểm thử tự động (`tsc`, `eslint`, 133/133 Vitest) và bắt đầu đóng gói hồ sơ báo cáo mới.
+    </div>
+    <div class="meeting-box">
+      <div class="meeting-title">Buổi 05 (05/12/2026) — Tổng duyệt Báo cáo PDF &amp; Diễn tập Demo trực tiếp 4 người (Tham dự: 4/4)</div>
+      Rà soát lỗi chính tả, căn trang A4 báo cáo PDF; bấm giờ chạy thử kịch bản Demo trực tiếp nối tiếp 4 người (9.5 phút, không dùng Slide) và luyện 12 câu phản biện Hội đồng.
+    </div>
+
+    <h2>A.4. Bảng Đánh giá chéo và Xác nhận tỷ lệ đóng góp thành viên</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width:7%;">STT</th>
+          <th style="width:28%;">Họ và tên</th>
+          <th style="width:15%;">MSSV</th>
+          <th style="width:12%;">Tiến độ</th>
+          <th style="width:12%;">Chất lượng</th>
+          <th style="width:12%;">Tỷ lệ</th>
+          <th style="width:14%;">Ký xác nhận</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td class="center">1</td><td><strong>Nguyễn Thành Lộc</strong></td><td class="center"><code>126000081</code></td><td class="center">10/10</td><td class="center">10/10</td><td class="center"><strong>25%</strong></td><td class="center"></td></tr>
+        <tr><td class="center">2</td><td><strong>Tống Phước Gia Phát</strong></td><td class="center"><code>126000969</code></td><td class="center">10/10</td><td class="center">10/10</td><td class="center"><strong>25%</strong></td><td class="center"></td></tr>
+        <tr><td class="center">3</td><td><strong>Phạm Hoàng Gia Bảo</strong></td><td class="center"><code>126001165</code></td><td class="center">10/10</td><td class="center">10/10</td><td class="center"><strong>25%</strong></td><td class="center"></td></tr>
+        <tr><td class="center">4</td><td><strong>Phan Minh Quân</strong></td><td class="center"><code>126002534</code></td><td class="center">10/10</td><td class="center">10/10</td><td class="center"><strong>25%</strong></td><td class="center"></td></tr>
+        <tr><td colspan="5" style="text-align:right;font-weight:bold;">Tổng tỷ lệ đóng góp toàn nhóm</td><td class="center"><strong>100%</strong></td><td class="center"><em>4/4 đồng thuận</em></td></tr>
+      </tbody>
+    </table>
+    <div class="table-caption">Bảng A.2. Bảng tự đánh giá và đánh giá chéo đóng góp của 4 thành viên nhóm.</div>
+  </section>
+
+</body>
+</html>

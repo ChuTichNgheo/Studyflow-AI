@@ -54,6 +54,16 @@ export interface GroundedPortfolioFacts {
   }>;
 }
 
+export function buildDefaultProfessionalSummary(
+  facts: GroundedPortfolioFacts
+): string {
+  const gpaClause =
+    facts.academic.cumulativeGpa4 !== null
+      ? `GPA tích lũy đạt ${facts.academic.cumulativeGpa4.toFixed(2)}/4.0 (${facts.academic.standing})`
+      : `đã hoàn thiện nền tảng chuyên ngành và đang tích lũy ${facts.academic.earnedCredits + facts.academic.inProgressCredits} tín chỉ`;
+  return `Sinh viên ngành ${facts.majorName} tại ${facts.university}, ${gpaClause}, Điểm Rèn Luyện ${facts.drl.totalScore}/100 (${facts.drl.rank}) và ${facts.readiness.communityService.currentPoints}/${facts.readiness.communityService.targetPoints} điểm KN-PVCĐ. Mong muốn ứng tuyển vị trí ${facts.targetRole} để vận dụng kiến thức nền tảng, tư duy giải quyết vấn đề và tinh thần học hỏi chủ động vào các dự án thực tế.`;
+}
+
 export function buildGroundedPortfolioMarkdown(
   facts: GroundedPortfolioFacts,
   professionalSummary?: string | null
@@ -198,15 +208,18 @@ export async function generateGroundedStudentPortfolio(params: {
   keySource?: "managed" | "byok";
 }): Promise<{
   markdown: string;
+  professionalSummary: string;
   usedModelId: string | null;
   fallbackUsed: boolean;
   usage: { promptTokens: number; completionTokens: number; totalTokens: number };
 }> {
   const { facts, useAiPolish = true, apiKey, keySource } = params;
+  const fallbackSummary = buildDefaultProfessionalSummary(facts);
 
   if (!useAiPolish || (!apiKey && !isApiKeyConfigured())) {
     return {
       markdown: buildGroundedPortfolioMarkdown(facts, null),
+      professionalSummary: fallbackSummary,
       usedModelId: null,
       fallbackUsed: false,
       usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
@@ -247,6 +260,7 @@ ${factBullets}`,
   const polished = result.text.trim().replace(/^["'“”]+|["'“”]+$/g, "");
   return {
     markdown: buildGroundedPortfolioMarkdown(facts, polished),
+    professionalSummary: polished || fallbackSummary,
     usedModelId,
     fallbackUsed,
     usage: {

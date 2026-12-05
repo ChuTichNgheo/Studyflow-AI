@@ -2,6 +2,7 @@
 
 import { useState, type ChangeEvent } from "react";
 import {
+  Camera,
   Check,
   ImagePlus,
   Loader2,
@@ -10,6 +11,7 @@ import {
   UploadCloud,
   X,
 } from "lucide-react";
+import { CameraCaptureModal } from "@/components/media/CameraCaptureModal";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { apiFetch } from "@/lib/http/api-client";
 import { DAY_LABELS_FULL, type OcrBlockDraft } from "@/types/studyflow";
@@ -36,14 +38,13 @@ export function TimetableUploadModal({
   const [replaceExistingOcr, setReplaceExistingOcr] = useState(true);
   const [autoRescheduleConflicts, setAutoRescheduleConflicts] = useState(true);
   const [autoSyncSubjects, setAutoSyncSubjects] = useState(true);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   useEscapeKey(open && !parsing && !saving, onClose);
 
   if (!open) return null;
 
-  const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
-    const selected = e.target.files?.[0];
-    if (!selected) return;
+  const setSelectedImageFile = (selected: File) => {
     if (selected.size > 5 * 1024 * 1024) {
       setError("Ảnh vượt quá giới hạn 5MB. Vui lòng chọn ảnh nhẹ hơn.");
       return;
@@ -52,8 +53,17 @@ export function TimetableUploadModal({
     setError(null);
     setSummary(null);
     setBlocks([]);
-    const url = URL.createObjectURL(selected);
-    setPreviewUrl(url);
+    setPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(selected);
+    });
+  };
+
+  const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    e.target.value = "";
+    if (!selected) return;
+    setSelectedImageFile(selected);
   };
 
   const handleParse = async () => {
@@ -187,21 +197,31 @@ export function TimetableUploadModal({
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
           {/* Upload Zone */}
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-5 text-center transition hover:border-blue-400 hover:bg-blue-50/40 dark:border-slate-700 dark:bg-slate-800/40">
-              <UploadCloud className="mb-2 h-8 w-8 text-blue-500" />
-              <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                {file ? file.name : "Chọn hoặc kéo ảnh TKB vào đây"}
-              </span>
-              <span className="mt-1 text-xs text-slate-500">
-                Hỗ trợ PNG, JPG, WEBP (tối đa 5MB · tự động tối ưu dung lượng)
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleFileSelect}
-                className="hidden"
-              />
-            </label>
+            <div className="flex flex-col gap-2">
+              <label className="flex flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4 text-center transition hover:border-blue-400 hover:bg-blue-50/40 dark:border-slate-700 dark:bg-slate-800/40">
+                <UploadCloud className="mb-1.5 h-7 w-7 text-blue-500" />
+                <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  {file ? file.name : "Chọn hoặc kéo ảnh TKB vào đây"}
+                </span>
+                <span className="mt-1 text-xs text-slate-500">
+                  Hỗ trợ PNG, JPG, WEBP (tối đa 5MB · tự động tối ưu dung lượng)
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileSelect}
+                  className="hidden"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setCameraOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50/80 px-3 py-2 text-xs font-bold text-teal-700 transition hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                Chụp ảnh Thời khóa biểu trực tiếp
+              </button>
+            </div>
 
             <div className="flex flex-col items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-100/70 p-2 dark:border-slate-800 dark:bg-slate-950">
               {previewUrl ? (
@@ -439,6 +459,14 @@ export function TimetableUploadModal({
           </button>
         </div>
       </div>
+
+      <CameraCaptureModal
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(captured) => setSelectedImageFile(captured)}
+        title="Chụp ảnh Thời khóa biểu"
+        subtitle="Căn thẳng khung TKB trong lưới để AI đọc chuẩn Thứ, Giờ & Phòng học"
+      />
     </div>
   );
 }

@@ -11,7 +11,11 @@ import {
   getOrCreateRequestId,
   okResponse,
 } from "@/lib/http/response";
-import { assertRawUploadSize } from "@/lib/storage/media-validator";
+import {
+  MAX_UPLOAD_PDF_BYTES,
+  MAX_UPLOAD_RAW_BYTES,
+  assertRawUploadSize,
+} from "@/lib/storage/media-validator";
 import { requireWorkspaceContext } from "@/server/auth/workspace-context";
 import { logEvent } from "@/server/logger";
 import {
@@ -128,10 +132,16 @@ export async function POST(request: Request) {
 
       if (!(file instanceof File)) {
         throw validationError(
-          "Vui lòng chọn file ảnh hợp lệ (PNG, JPG, WEBP)."
+          "Vui lòng chọn tệp ảnh (PNG, JPG, WEBP) hoặc tài liệu PDF hợp lệ."
         );
       }
-      assertRawUploadSize(file.size);
+      const isLikelyPdf =
+        file.type === "application/pdf" ||
+        file.name.toLowerCase().endsWith(".pdf");
+      assertRawUploadSize(
+        file.size,
+        isLikelyPdf ? MAX_UPLOAD_PDF_BYTES : MAX_UPLOAD_RAW_BYTES
+      );
       if (rawSubjectId) {
         assertUuidParam(rawSubjectId, "Không tìm thấy môn học tương ứng.");
       }
@@ -144,7 +154,12 @@ export async function POST(request: Request) {
 
       const saved = await analyzeAndSaveSubjectImage(pgDb, ctx, {
         file,
-        userInstruction: note || title || "Lưu ảnh minh chứng môn học",
+        userInstruction:
+          note ||
+          title ||
+          (isLikelyPdf
+            ? "Lưu tài liệu PDF môn học"
+            : "Lưu ảnh minh chứng môn học"),
         explicitSubjectId: rawSubjectId,
         explicitCategory,
         explicitTitle: title,

@@ -6,6 +6,8 @@ import type { ChatMessageDTO, ToolResultDTO } from "@/types/studyflow";
 export interface StoredChatToolMeta {
   usedModelId?: string;
   attachedImageUrl?: string | null;
+  attachedFileMime?: string | null;
+  attachedFileName?: string | null;
   toolResults?: ToolResultDTO[];
 }
 
@@ -31,6 +33,10 @@ export function extractChatToolMeta(
       typeof raw.usedModelId === "string" ? raw.usedModelId : undefined,
     attachedImageUrl:
       typeof raw.attachedImageUrl === "string" ? raw.attachedImageUrl : null,
+    attachedFileMime:
+      typeof raw.attachedFileMime === "string" ? raw.attachedFileMime : null,
+    attachedFileName:
+      typeof raw.attachedFileName === "string" ? raw.attachedFileName : null,
     toolResults: Array.isArray(raw.toolResults)
       ? (raw.toolResults as ToolResultDTO[])
       : [],
@@ -46,6 +52,8 @@ export function toChatMessageDTO(row: ChatMessage): ChatMessageDTO {
     createdAt: row.createdAt.getTime(),
     usedModelId: meta.usedModelId ?? null,
     attachedImageUrl: meta.attachedImageUrl ?? null,
+    attachedFileMime: meta.attachedFileMime ?? null,
+    attachedFileName: meta.attachedFileName ?? null,
     toolResults: meta.toolResults ?? [],
   };
 }

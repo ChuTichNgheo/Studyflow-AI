@@ -20,9 +20,18 @@ import {
   Trophy,
   X,
 } from "lucide-react";
+import { LhuSmartImportModal } from "@/components/lhu/LhuSmartImportModal";
+import { CameraCaptureModal } from "@/components/media/CameraCaptureModal";
 import { usePersona } from "@/components/persona/PersonaProvider";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
+import {
+  DEFAULT_LHU_DRL_SELF_ASSESSMENT,
+  LHU_DRL_RUBRIC,
+  LHU_PVCD_PRESETS,
+  type LhuDrlSelfAssessmentConfig,
+  type LhuSection3OptionKey,
+} from "@/config/lhu-rules";
 import { apiFetch } from "@/lib/http/api-client";
 import { getVNDateString, toVNDateParts } from "@/lib/scheduler/timezone";
 import { extractCommunityServicePointsFromItems } from "@/lib/graduation/readiness";
@@ -80,12 +89,19 @@ export function ActivitiesWorkspace({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<SubjectItemDTO | null>(null);
   const [actTitle, setActTitle] = useState("");
-  const [actPoints, setActPoints] = useState("5");
+  const [actPoints, setActPoints] = useState("10");
   const [actNote, setActNote] = useState("");
   const [actFile, setActFile] = useState<File | null>(null);
   const [actPreviewUrl, setActPreviewUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [lhuImportOpen, setLhuImportOpen] = useState(false);
+
+  // Cấu hình Phiếu Đánh giá Rèn luyện LHU (Mục I & Mục III)
+  const [selfAssessment, setSelfAssessment] =
+    useState<LhuDrlSelfAssessmentConfig>(DEFAULT_LHU_DRL_SELF_ASSESSMENT);
+  const [savingConfig, setSavingConfig] = useState(false);
 
   // Confirm Dialog & per-item deleting guard
   const [pendingDeleteItem, setPendingDeleteItem] =
@@ -95,9 +111,9 @@ export function ActivitiesWorkspace({
   useEscapeKey(modalOpen && !saving, () => setModalOpen(false));
 
   const parseDrlNumericInput = (raw: string | null | undefined): string => {
-    if (!raw) return "5";
+    if (!raw) return "10";
     const m = raw.match(/\d+(?:[.,]\d+)?/);
-    return m ? m[0].replace(",", ".") : "5";
+    return m ? m[0].replace(",", ".") : "10";
   };
 
   const formatScoreValueForSave = (raw: string): string | null => {
@@ -106,7 +122,7 @@ export function ActivitiesWorkspace({
     if (persona.modules.showDrlScore) {
       const num = Number(trimmed.replace(",", "."));
       if (Number.isFinite(num) && num >= 0) {
-        return `+${num} ĐRL`;
+        return `+${num} KN-PVCĐ`;
       }
     }
     return trimmed;
@@ -115,6 +131,48 @@ export function ActivitiesWorkspace({
   useEffect(() => {
     setTodayVN(getVNDateString(Date.now()));
   }, []);
+
+  useEffect(() => {
+    if (!persona.modules.showDrlScore) return;
+    let active = true;
+    apiFetch<{
+      bySemester?: Record<string, LhuDrlSelfAssessmentConfig>;
+    }>("/api/lhu/drl-config")
+      .then((res) => {
+        if (!active) return;
+        const cfg = res.bySemester?.default;
+        if (cfg) setSelfAssessment(cfg);
+      })
+      .catch(() => {
+        // Keep default LHU config silently
+      });
+    return () => {
+      active = false;
+    };
+  }, [persona.modules.showDrlScore]);
+
+  const persistSelfAssessment = async (next: LhuDrlSelfAssessmentConfig) => {
+    setSelfAssessment(next);
+    setSavingConfig(true);
+    try {
+      await apiFetch("/api/lhu/drl-config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          semester: "default",
+          ...next,
+        }),
+      });
+    } catch (err) {
+      onNotifyToast(
+        err instanceof Error
+          ? err.message
+          : "Không thể lưu cấu hình Phiếu ĐRL LHU."
+      );
+    } finally {
+      setSavingConfig(false);
+    }
+  };
 
   const items: SubjectItemDTO[] = useMemo(
     () => drlSubject?.items ?? [],
@@ -131,11 +189,13 @@ export function ActivitiesWorkspace({
           scoreValue: i.scoreValue,
           aiSummary: i.aiSummary,
           note: i.note,
+          tags: i.tags,
           imagePath: i.imagePath,
           capturedAt: i.capturedAt,
-        }))
+        })),
+        { selfAssessment }
       ),
-    [items]
+    [items, selfAssessment]
   );
 
   const pvcdDisplay = useMemo(() => {
@@ -409,6 +469,16 @@ export function ActivitiesWorkspace({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {persona.modules.showDrlScore && (
+              <button
+                type="button"
+                onClick={() => setLhuImportOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-700 hover:bg-teal-100 dark:border-teal-900 dark:bg-teal-950/60 dark:text-teal-300"
+              >
+                <HeartHandshake className="h-3.5 w-3.5" />
+                Đồng bộ ME LHU
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -495,37 +565,38 @@ export function ActivitiesWorkspace({
             </div>
           </div>
 
-          {/* Progress Bar with TRUE proportional 70 / 80 / 90 markers */}
+          {/* Progress Bar with TRUE proportional LHU 6-tier markers (35 / 50 / 65 / 80 / 90) */}
           <div className="mt-3.5">
             <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-violet-600 via-indigo-500 to-emerald-500 transition-all duration-300"
                 style={{ width: `${Math.min(100, Math.max(0, drlSummary.totalScore))}%` }}
               />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-0 bottom-0 w-px bg-slate-400/70 dark:bg-slate-500/80"
-                style={{ left: "70%" }}
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-0 bottom-0 w-[1.5px] bg-emerald-500/90"
-                style={{ left: "80%" }}
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-0 bottom-0 w-[1.5px] bg-violet-500/90"
-                style={{ left: "90%" }}
-              />
+              {[35, 50, 65, 80, 90].map((mark) => (
+                <span
+                  key={mark}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute top-0 bottom-0 ${
+                    mark === 80
+                      ? "w-[1.5px] bg-emerald-500/90"
+                      : mark === 90
+                      ? "w-[1.5px] bg-violet-500/90"
+                      : "w-px bg-slate-400/65 dark:bg-slate-500/75"
+                  }`}
+                  style={{ left: `${mark}%` }}
+                />
+              ))}
             </div>
             <div className="relative mt-1.5 h-4 font-mono text-[10px] text-slate-400">
               <span className="absolute left-0">0</span>
-              <span
-                className="absolute -translate-x-1/2 whitespace-nowrap"
-                style={{ left: "70%" }}
-                title="Điểm nền 70"
-              >
-                <span className="hidden sm:inline">Nền </span>70
+              <span className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: "35%" }} title="Từ 35: Loại Yếu (<35: Kém)">
+                35
+              </span>
+              <span className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: "50%" }} title="Từ 50: Trung bình">
+                50
+              </span>
+              <span className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: "65%" }} title="Từ 65: Khá">
+                <span className="hidden sm:inline">Khá </span>65
               </span>
               <span
                 className="absolute -translate-x-1/2 whitespace-nowrap font-semibold text-emerald-600 dark:text-emerald-400"
@@ -542,6 +613,154 @@ export function ActivitiesWorkspace({
                 <span className="hidden sm:inline">XS </span>90
               </span>
               <span className="absolute right-0">100</span>
+            </div>
+          </div>
+
+          {/* Phiếu Đánh giá Kết quả Rèn luyện LHU — 3 Mục tương tác */}
+          <div className="mt-3.5 grid gap-2.5 border-t border-slate-100 pt-3 text-xs md:grid-cols-3 dark:border-slate-800">
+            {/* Mục I (0-40đ) */}
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  Mục I · Chấp hành
+                </span>
+                <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-white">
+                  {drlSummary.section1Score}/40đ
+                </span>
+              </div>
+              <div className="mt-2 space-y-1.5 text-[11px]">
+                <label className="flex cursor-pointer items-center justify-between gap-2 text-slate-600 dark:text-slate-300">
+                  <span className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      disabled={savingConfig}
+                      checked={selfAssessment.noLawViolation}
+                      onChange={(e) =>
+                        void persistSelfAssessment({
+                          ...selfAssessment,
+                          noLawViolation: e.target.checked,
+                        })
+                      }
+                      className="h-3.5 w-3.5 rounded accent-teal-600"
+                    />
+                    Không vi phạm pháp luật
+                  </span>
+                  <span className="font-mono text-[10px] font-bold text-emerald-600">
+                    +20đ
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-center justify-between gap-2 text-slate-600 dark:text-slate-300">
+                  <span className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      disabled={savingConfig}
+                      checked={selfAssessment.noSchoolViolation}
+                      onChange={(e) =>
+                        void persistSelfAssessment({
+                          ...selfAssessment,
+                          noSchoolViolation: e.target.checked,
+                        })
+                      }
+                      className="h-3.5 w-3.5 rounded accent-teal-600"
+                    />
+                    Không vi phạm quy định trường
+                  </span>
+                  <span className="font-mono text-[10px] font-bold text-emerald-600">
+                    +20đ
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            {/* Mục II (0-40đ, thưởng vượt trần +5đ = 45đ) */}
+            <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 p-3 dark:border-rose-900/50 dark:bg-rose-950/20">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-bold text-rose-800 dark:text-rose-200">
+                  Mục II · KN-PVCĐ
+                </span>
+                <span className="font-mono text-xs font-extrabold text-rose-700 dark:text-rose-300">
+                  {drlSummary.section2Score}/40đ
+                </span>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                Tổng minh chứng:{" "}
+                <strong className="font-mono text-slate-900 dark:text-white">
+                  {drlSummary.section2RawPvcd}đ
+                </strong>
+                {drlSummary.section2OverflowBonus > 0 && (
+                  <span className="ml-1 inline-flex rounded-full bg-emerald-100 px-1.5 py-0.2 font-mono text-[10px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                    +{drlSummary.section2OverflowBonus}đ vượt trần
+                  </span>
+                )}
+              </p>
+              <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                Tham dự/ngồi nghe <strong>+10đ</strong> · Hiến máu/khám SK{" "}
+                <strong>+20đ</strong> (tối đa 45đ Mục II)
+              </p>
+            </div>
+
+            {/* Mục III (0-20đ, chọn 1/4) */}
+            <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3 dark:border-indigo-900/50 dark:bg-indigo-950/20">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-bold text-indigo-800 dark:text-indigo-200">
+                  Mục III · BCS / Đoàn-Hội / Khen thưởng
+                </span>
+                <span className="font-mono text-xs font-extrabold text-indigo-700 dark:text-indigo-300">
+                  {drlSummary.section3Score}/20đ
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <select
+                  aria-label="Chọn nhóm Mục III Phiếu ĐRL LHU"
+                  disabled={savingConfig}
+                  value={selfAssessment.section3Option}
+                  onChange={(e) => {
+                    const key = e.target.value as LhuSection3OptionKey;
+                    const opt = LHU_DRL_RUBRIC.section3.options.find(
+                      (o) => o.key === key
+                    );
+                    void persistSelfAssessment({
+                      ...selfAssessment,
+                      section3Option: key,
+                      section3Points:
+                        key === "none"
+                          ? 0
+                          : selfAssessment.section3Points > 0
+                          ? selfAssessment.section3Points
+                          : opt?.defaultPoints ?? 20,
+                    });
+                  }}
+                  className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                >
+                  {LHU_DRL_RUBRIC.section3.options.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.shortLabel}
+                    </option>
+                  ))}
+                </select>
+                {selfAssessment.section3Option !== "none" && (
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    step={1}
+                    disabled={savingConfig}
+                    aria-label="Số điểm Mục III"
+                    value={selfAssessment.section3Points}
+                    onChange={(e) => {
+                      const val = Math.max(
+                        0,
+                        Math.min(20, Number(e.target.value) || 0)
+                      );
+                      void persistSelfAssessment({
+                        ...selfAssessment,
+                        section3Points: val,
+                      });
+                    }}
+                    className="w-14 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-bold dark:border-slate-700 dark:bg-slate-900"
+                  />
+                )}
+              </div>
             </div>
           </div>
 
@@ -620,7 +839,7 @@ export function ActivitiesWorkspace({
                       onClick={() =>
                         openAddModal({
                           title: ev.title,
-                          points: "+5 ĐRL",
+                          points: "+10 KN-PVCĐ",
                           note: `Tham gia ngày ${ev.specificDate} (${ev.startTime}–${ev.endTime})`,
                         })
                       }
@@ -875,11 +1094,38 @@ export function ActivitiesWorkspace({
                 />
               </label>
 
+              {persona.modules.showDrlScore && (
+                <div className="space-y-1">
+                  <span className="block font-semibold text-slate-600 dark:text-slate-300">
+                    Mức điểm KN-PVCĐ nhanh (Chuẩn LHU)
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {LHU_PVCD_PRESETS.map((preset) => {
+                      const active = actPoints === String(preset.points);
+                      return (
+                        <button
+                          key={preset.tier}
+                          type="button"
+                          onClick={() => setActPoints(String(preset.points))}
+                          className={`rounded-xl border px-2.5 py-1.5 text-left text-[11px] font-bold transition ${
+                            active
+                              ? "border-rose-500 bg-rose-50 text-rose-700 dark:border-rose-500 dark:bg-rose-950/60 dark:text-rose-200"
+                              : "border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"
+                          }`}
+                        >
+                          {preset.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
                   <span className="font-semibold">
                     {persona.modules.showDrlScore
-                      ? "Điểm Rèn Luyện"
+                      ? "Điểm KN-PVCĐ (Mục II)"
                       : persona.activities.pointsFieldLabel}
                   </span>
                   {persona.modules.showDrlScore ? (
@@ -888,15 +1134,15 @@ export function ActivitiesWorkspace({
                       <input
                         type="number"
                         min={0}
-                        max={30}
+                        max={45}
                         step={1}
-                        aria-label="Số điểm rèn luyện cộng thêm"
+                        aria-label="Số điểm KN-PVCĐ cộng thêm"
                         value={actPoints}
                         onChange={(e) => setActPoints(e.target.value)}
                         className="w-full bg-transparent px-1.5 py-2 font-mono text-xs focus:outline-none"
                       />
-                      <span className="shrink-0 font-mono text-[11px] font-semibold text-slate-400">
-                        ĐRL
+                      <span className="shrink-0 font-mono text-[10px] font-semibold text-slate-400">
+                        KN-PVCĐ
                       </span>
                     </div>
                   ) : (
@@ -913,18 +1159,28 @@ export function ActivitiesWorkspace({
                 {!editingItem && (
                   <div className="block space-y-1">
                     <span className="block font-semibold">Ảnh check-in / Chứng nhận</span>
-                    <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-violet-300 bg-violet-50/70 px-3 py-2 font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300">
-                      <ImageIcon className="h-3.5 w-3.5" />
-                      <span className="truncate">
-                        {actFile ? actFile.name : "Chọn ảnh"}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePickFile}
-                        className="hidden"
-                      />
-                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCameraOpen(true)}
+                        className="flex items-center justify-center gap-1 rounded-xl border border-teal-200 bg-teal-50/70 px-2 py-2 text-[11px] font-semibold text-teal-700 hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300"
+                      >
+                        <Camera className="h-3.5 w-3.5 shrink-0" />
+                        <span>Chụp ngay</span>
+                      </button>
+                      <label className="flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-dashed border-violet-300 bg-violet-50/70 px-2 py-2 text-[11px] font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300">
+                        <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">
+                          {actFile ? actFile.name : "Chọn ảnh"}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handlePickFile}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
                   </div>
                 )}
               </div>
@@ -972,6 +1228,31 @@ export function ActivitiesWorkspace({
           </form>
         </div>
       )}
+
+      <LhuSmartImportModal
+        open={lhuImportOpen}
+        onClose={() => setLhuImportOpen(false)}
+        defaultDataType="pvcd"
+        existingDrlTitles={items.map((i) => i.title)}
+        onImported={async (msg) => {
+          await onRefreshSubjects();
+          onNotifyToast(msg);
+        }}
+      />
+
+      <CameraCaptureModal
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => {
+          setActFile(file);
+          setActPreviewUrl((prev) => {
+            if (prev) URL.revokeObjectURL(prev);
+            return URL.createObjectURL(file);
+          });
+        }}
+        title="Chụp ảnh check-in hoạt động KN-PVCĐ"
+        subtitle="Chụp ảnh tham dự hội thảo, hiến máu, tình nguyện hoặc giấy chứng nhận"
+      />
 
       <ConfirmDialog
         open={Boolean(pendingDeleteItem)}

@@ -109,6 +109,8 @@ export interface ChatMessageDTO {
   createdAt: number;
   usedModelId: string | null;
   attachedImageUrl?: string | null;
+  attachedFileMime?: string | null;
+  attachedFileName?: string | null;
   toolResults: ToolResultDTO[];
 }
 
@@ -129,6 +131,8 @@ export interface SubjectItemDTO {
   scoreValue: string | null;
   tags: string[];
   imagePath: string | null;
+  assetMimeType?: string | null;
+  assetSizeBytes?: number | null;
   isPublic: boolean;
   capturedAt: number;
   createdAt: number;

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { usePersona } from "@/components/persona/PersonaProvider";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
+import { LhuSmartImportModal } from "@/components/lhu/LhuSmartImportModal";
 import { PortfolioModal } from "./PortfolioModal";
 import { PublicCvStudioModal } from "./PublicCvStudioModal";
 import { apiFetch } from "@/lib/http/api-client";
@@ -96,6 +97,7 @@ export function RoadmapWorkspace({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [publicCvOpen, setPublicCvOpen] = useState(false);
+  const [lhuImportOpen, setLhuImportOpen] = useState(false);
   const [editing, setEditing] = useState<GraduationMilestoneInput | null>(null);
   const [editCurrent, setEditCurrent] = useState("0");
   const [editTarget, setEditTarget] = useState("1");
@@ -443,6 +445,14 @@ export function RoadmapWorkspace({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setLhuImportOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-bold text-teal-700 hover:bg-teal-100 dark:border-teal-900 dark:bg-teal-950/60 dark:text-teal-300"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Đồng bộ ME
+                </button>
+                <button
+                  type="button"
                   onClick={() => openEditModal(pvcdMilestone)}
                   className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
@@ -730,6 +740,21 @@ export function RoadmapWorkspace({
           </form>
         </div>
       )}
+
+      <LhuSmartImportModal
+        open={lhuImportOpen}
+        onClose={() => setLhuImportOpen(false)}
+        defaultDataType="pvcd"
+        existingDrlTitles={
+          (subjects.find((s) => isDrlSubjectName(s.name))?.items ?? []).map(
+            (i) => i.title
+          )
+        }
+        onImported={async (msg) => {
+          await Promise.all([onRefreshSubjects(), onRefreshMilestones()]);
+          onNotifyToast(msg);
+        }}
+      />
 
       <PortfolioModal
         open={portfolioOpen}

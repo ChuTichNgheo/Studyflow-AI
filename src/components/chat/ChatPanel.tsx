@@ -15,6 +15,9 @@ import {
 import {
   Bot,
   Camera,
+  ExternalLink,
+  FileText,
+  Image as ImageIcon,
   Loader2,
   PanelLeftClose,
   Send,
@@ -23,6 +26,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import { CameraCaptureModal } from "@/components/media/CameraCaptureModal";
 import { usePersona } from "@/components/persona/PersonaProvider";
 import type { LightboxPhotoPayload } from "@/components/subjects/SubjectsWorkspace";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -115,6 +119,8 @@ export function ChatPanel({
   const [attachedPreviewUrl, setAttachedPreviewUrl] = useState<string | null>(
     null
   );
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [sending, setSending] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -122,6 +128,8 @@ export function ChatPanel({
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
+  const attachMenuRef = useRef<HTMLDivElement | null>(null);
   const lastExternalIdRef = useRef<number>(0);
   const workspaceIdRef = useRef<string>(workspaceId);
 
@@ -129,10 +137,38 @@ export function ChatPanel({
     workspaceIdRef.current = workspaceId;
   }, [workspaceId]);
 
+  useEffect(() => {
+    if (!attachMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        attachMenuRef.current &&
+        !attachMenuRef.current.contains(e.target as Node)
+      ) {
+        setAttachMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setAttachMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [attachMenuOpen]);
+
   const entitySingular = persona.subjects.entitySingular;
   const entityLower = entitySingular.toLowerCase();
-  const attachButtonTooltip = persona.chat.attachImageTooltip;
-  const defaultImageInstruction = `Lưu ảnh minh chứng này vào đúng ${entityLower} giúp mình`;
+  const attachButtonTooltip = "Chụp ảnh trực tiếp, chọn ảnh hoặc tải tài liệu PDF";
+  const isAttachedPdf = Boolean(
+    attachedFile &&
+      (attachedFile.type === "application/pdf" ||
+        attachedFile.name.toLowerCase().endsWith(".pdf"))
+  );
+  const defaultImageInstruction = isAttachedPdf
+    ? `Lưu tài liệu PDF này vào đúng ${entityLower} và tóm tắt nội dung giúp mình`
+    : `Lưu ảnh minh chứng này vào đúng ${entityLower} giúp mình`;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -150,40 +186,61 @@ export function ChatPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalPrompt]);
 
-  const attachImageFile = (file: File) => {
-    if (!file.type.startsWith("image/")) {
-      setError("Chỉ hỗ trợ đính kèm tệp ảnh (PNG, JPG, WEBP).");
+  const attachMediaFile = (file: File) => {
+    const isPdf =
+      file.type === "application/pdf" ||
+      file.name.toLowerCase().endsWith(".pdf");
+    const isImage = file.type.startsWith("image/");
+    if (!isImage && !isPdf) {
+      setError(
+        "Chỉ hỗ trợ đính kèm ảnh (PNG, JPG, WEBP) hoặc tài liệu PDF."
+      );
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setError("Ảnh quá lớn (tối đa 5MB). Vui lòng chọn ảnh nhẹ hơn.");
+    const maxBytes = isPdf ? 15 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setError(
+        isPdf
+          ? "Tài liệu PDF quá lớn (tối đa 15MB). Vui lòng chọn tệp nhẹ hơn."
+          : "Ảnh quá lớn (tối đa 5MB). Vui lòng chọn ảnh nhẹ hơn."
+      );
       return;
     }
     setError(null);
     setAttachedFile(file);
-    setAttachedPreviewUrl(URL.createObjectURL(file));
+    setAttachedPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return isImage ? URL.createObjectURL(file) : null;
+    });
   };
 
   const clearAttachment = () => {
     setAttachedFile(null);
-    setAttachedPreviewUrl(null);
+    setAttachedPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
     if (fileInputRef.current) fileInputRef.current.value = "";
+    if (docInputRef.current) docInputRef.current.value = "";
   };
 
   const handleFileInput = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
-    if (f) attachImageFile(f);
+    if (f) attachMediaFile(f);
   };
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
     if (!items) return;
     for (let i = 0; i < items.length; i++) {
-      if (items[i].type.startsWith("image/")) {
+      if (
+        items[i].type.startsWith("image/") ||
+        items[i].type === "application/pdf"
+      ) {
         const f = items[i].getAsFile();
         if (f) {
           e.preventDefault();
-          attachImageFile(f);
+          attachMediaFile(f);
           return;
         }
       }
@@ -194,8 +251,8 @@ export function ChatPanel({
     e.preventDefault();
     setIsDragging(false);
     const f = e.dataTransfer.files?.[0];
-    if (f && f.type.startsWith("image/")) {
-      attachImageFile(f);
+    if (f) {
+      attachMediaFile(f);
     }
   };
 
@@ -215,6 +272,11 @@ export function ChatPanel({
       clearAttachment();
     }
 
+    const fileIsPdf = Boolean(
+      fileToSend &&
+        (fileToSend.type === "application/pdf" ||
+          fileToSend.name.toLowerCase().endsWith(".pdf"))
+    );
     const optimisticUser: ChatMessageDTO = {
       id: `temp-${Date.now()}`,
       role: "user",
@@ -222,6 +284,12 @@ export function ChatPanel({
       createdAt: Date.now(),
       usedModelId: null,
       attachedImageUrl: previewForOptimistic,
+      attachedFileMime: fileToSend
+        ? fileIsPdf
+          ? "application/pdf"
+          : fileToSend.type || "image/jpeg"
+        : null,
+      attachedFileName: fileToSend?.name ?? null,
       toolResults: [],
     };
     onMessagesChange([...baseMessages, optimisticUser]);
@@ -354,7 +422,7 @@ export function ChatPanel({
           <div className="rounded-2xl border-2 border-dashed border-[var(--primary)] bg-[var(--card)] px-6 py-4 text-center shadow-xl">
             <Camera className="mx-auto mb-1.5 h-7 w-7 text-[var(--accent-text)]" />
             <p className="text-sm font-bold text-[var(--foreground)]">
-              Thả ảnh vào đây để AI tự lưu vào đúng {entitySingular}!
+              Thả ảnh hoặc tài liệu PDF vào đây để AI tự lưu vào đúng {entitySingular}!
             </p>
           </div>
         </div>
@@ -481,25 +549,52 @@ export function ChatPanel({
                   }`}
                   style={isUser ? { backgroundColor: "var(--primary)" } : undefined}
                 >
-                  {msg.attachedImageUrl && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenLightbox?.({
-                          imagePath: msg.attachedImageUrl!,
-                          title: msg.content,
-                          subjectName: "Ảnh bạn đã gửi",
-                        })
-                      }
-                      className="mb-2 block w-full overflow-hidden rounded-xl"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={msg.attachedImageUrl}
-                        alt="Ảnh đính kèm"
-                        className="max-h-44 w-full object-cover"
-                      />
-                    </button>
+                  {(msg.attachedImageUrl || msg.attachedFileMime === "application/pdf") && (
+                    msg.attachedFileMime === "application/pdf" ||
+                    msg.attachedImageUrl?.toLowerCase().endsWith(".pdf") ? (
+                      msg.attachedImageUrl ? (
+                        <a
+                          href={msg.attachedImageUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mb-2 flex items-center gap-2 rounded-xl border border-white/25 bg-black/15 px-3 py-2 text-xs font-semibold text-white transition hover:bg-black/25"
+                        >
+                          <FileText className="h-4 w-4 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate">
+                            {msg.attachedFileName || "Tài liệu môn học.pdf"}
+                          </span>
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                        </a>
+                      ) : (
+                        <div className="mb-2 flex items-center gap-2 rounded-xl border border-white/25 bg-black/15 px-3 py-2 text-xs font-semibold text-white">
+                          <FileText className="h-4 w-4 shrink-0" />
+                          <span className="truncate">
+                            {msg.attachedFileName || "Đang tải lên tài liệu PDF..."}
+                          </span>
+                        </div>
+                      )
+                    ) : (
+                      msg.attachedImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenLightbox?.({
+                              imagePath: msg.attachedImageUrl!,
+                              title: msg.content,
+                              subjectName: "Ảnh bạn đã gửi",
+                            })
+                          }
+                          className="mb-2 block w-full overflow-hidden rounded-xl"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={msg.attachedImageUrl}
+                            alt="Ảnh đính kèm"
+                            className="max-h-44 w-full object-cover"
+                          />
+                        </button>
+                      )
+                    )
                   )}
 
                   <div className="whitespace-pre-wrap text-[13px]">
@@ -565,20 +660,30 @@ export function ChatPanel({
         onSubmit={handleSubmit}
         className="border-t border-[var(--border)] bg-[var(--background)]/80 p-3"
       >
-        {attachedPreviewUrl && (
+        {attachedFile && (
           <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={attachedPreviewUrl}
-              alt="Ảnh chờ gửi"
-              className="h-11 w-11 rounded-lg object-cover"
-            />
+            {attachedPreviewUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={attachedPreviewUrl}
+                alt="Ảnh chờ gửi"
+                className="h-11 w-11 rounded-lg object-cover"
+              />
+            ) : (
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-950/70 dark:text-rose-300">
+                <FileText className="h-5 w-5" />
+              </div>
+            )}
             <div className="min-w-0 flex-1 text-xs">
               <p className="truncate font-semibold text-[var(--foreground)]">
-                {attachedFile?.name || "Ảnh đã dán"}
+                {attachedFile.name || "Tệp đính kèm"}
               </p>
               <p className="text-[11px] text-[var(--muted-foreground)]">
-                Gõ tên {entityLower} rồi bấm Gửi
+                {isAttachedPdf
+                  ? `Tài liệu PDF · ${(attachedFile.size / (1024 * 1024) >= 1
+                      ? `${(attachedFile.size / (1024 * 1024)).toFixed(1)} MB`
+                      : `${Math.max(1, Math.round(attachedFile.size / 1024))} KB`)} · Gõ tên ${entityLower} rồi bấm Gửi`
+                  : `Gõ tên ${entityLower} rồi bấm Gửi`}
               </p>
             </div>
             <button
@@ -599,16 +704,83 @@ export function ChatPanel({
             onChange={handleFileInput}
             className="hidden"
           />
-          <button
-            type="button"
-            disabled={sending || loadingHistory}
-            onClick={() => fileInputRef.current?.click()}
-            title={attachButtonTooltip}
-            aria-label={attachButtonTooltip}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] transition hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)]"
-          >
-            <Camera className="h-4 w-4" />
-          </button>
+          <input
+            ref={docInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            onChange={handleFileInput}
+            className="hidden"
+          />
+          <div ref={attachMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              disabled={sending || loadingHistory}
+              onClick={() => setAttachMenuOpen((prev) => !prev)}
+              title={attachButtonTooltip}
+              aria-label={attachButtonTooltip}
+              aria-expanded={attachMenuOpen}
+              className={`flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+                attachMenuOpen
+                  ? "border-[var(--primary)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
+                  : "border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)]"
+              }`}
+            >
+              <Camera className="h-4 w-4" />
+            </button>
+
+            {attachMenuOpen && (
+              <div className="absolute bottom-11 left-0 z-30 w-56 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachMenuOpen(false);
+                    setCameraModalOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--foreground)] transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)]"
+                >
+                  <Camera className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                  <div>
+                    <p className="leading-tight">Chụp ảnh trực tiếp</p>
+                    <p className="text-[10px] font-normal text-[var(--muted-foreground)]">
+                      Mở camera chụp bảng, đề bài, check-in
+                    </p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachMenuOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--foreground)] transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)]"
+                >
+                  <ImageIcon className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  <div>
+                    <p className="leading-tight">Chọn ảnh từ máy</p>
+                    <p className="text-[10px] font-normal text-[var(--muted-foreground)]">
+                      PNG, JPG, WEBP (tối đa 5MB)
+                    </p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachMenuOpen(false);
+                    docInputRef.current?.click();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--foreground)] transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)]"
+                >
+                  <FileText className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+                  <div>
+                    <p className="leading-tight">Tải tài liệu môn học</p>
+                    <p className="text-[10px] font-normal text-[var(--muted-foreground)]">
+                      Slide, giáo trình, đề cương PDF (≤ 15MB)
+                    </p>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
 
           <textarea
             rows={2}
@@ -643,6 +815,12 @@ export function ChatPanel({
           </button>
         </div>
       </form>
+
+      <CameraCaptureModal
+        open={cameraModalOpen}
+        onClose={() => setCameraModalOpen(false)}
+        onCapture={(file) => attachMediaFile(file)}
+      />
 
       <ConfirmDialog
         open={confirmClearOpen}

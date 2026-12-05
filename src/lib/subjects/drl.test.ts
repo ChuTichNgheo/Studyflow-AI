@@ -13,13 +13,13 @@ describe("Deterministic ĐRL Tracker Engine (Phase 7B)", () => {
     expect(parseDrlPoints(null, "Ghi chú bài giảng bình thường")).toBeNull();
   });
 
-  it("computes total ĐRL score, rank, target gaps, and missing proof count", () => {
+  it("computes total ĐRL score under official LHU 3-section rubric, rank, target gaps, and missing proof count", () => {
     const summary = computeDrlSummary([
       {
         id: "a1",
         title: "Hội thảo AI Ứng dụng LHU",
         category: "bonus_point",
-        scoreValue: "+5 ĐRL",
+        scoreValue: "+20 KN-PVCĐ",
         imagePath: "/api/uploads/checkin1.jpg",
         capturedAt: Date.UTC(2026, 10, 28, 3, 0),
       },
@@ -27,28 +27,43 @@ describe("Deterministic ĐRL Tracker Engine (Phase 7B)", () => {
         id: "a2",
         title: "Ngày hội Hiến máu tình nguyện",
         category: "bonus_point",
-        scoreValue: "+10 ĐRL",
+        scoreValue: "+20 KN-PVCĐ",
         imagePath: null,
         capturedAt: Date.UTC(2026, 10, 29, 3, 0),
       },
     ]);
 
-    expect(summary.baseScore).toBe(70);
-    expect(summary.earnedPoints).toBe(15);
-    expect(summary.totalScore).toBe(85);
+    expect(summary.baseScore).toBe(40);
+    expect(summary.section1Score).toBe(40);
+    expect(summary.section2Score).toBe(40);
+    expect(summary.earnedPoints).toBe(40);
+    expect(summary.totalScore).toBe(80);
     expect(summary.rank).toBe("Tốt");
     expect(summary.pointsToGood).toBe(0);
-    expect(summary.pointsToExcellent).toBe(5);
+    expect(summary.pointsToExcellent).toBe(10);
     expect(summary.verifiedProofCount).toBe(1);
     expect(summary.missingProofCount).toBe(1);
   });
 
   it("caps ĐRL score at 100 and classifies Xuất sắc at >= 90", () => {
-    const summary = computeDrlSummary([
-      { id: "a1", title: "Tình nguyện mùa hè xanh", category: "bonus_point", scoreValue: "+20 ĐRL", imagePath: "/a.jpg" },
-      { id: "a2", title: "Nghiên cứu khoa học", category: "bonus_point", scoreValue: "+15 ĐRL", imagePath: "/b.jpg" },
-    ]);
+    const summary = computeDrlSummary(
+      [
+        { id: "a1", title: "Tình nguyện mùa hè xanh", category: "bonus_point", scoreValue: "+20 KN-PVCĐ", imagePath: "/a.jpg" },
+        { id: "a2", title: "Hiến máu nhân đạo", category: "bonus_point", scoreValue: "+20 KN-PVCĐ", imagePath: "/b.jpg" },
+        { id: "a3", title: "Hội thảo chuyên đề", category: "bonus_point", scoreValue: "+10 KN-PVCĐ", imagePath: "/c.jpg" },
+      ],
+      {
+        selfAssessment: {
+          noLawViolation: true,
+          noSchoolViolation: true,
+          section3Option: "class_officer",
+          section3Points: 20,
+        },
+      }
+    );
 
+    expect(summary.section2Score).toBe(45);
+    expect(summary.section2OverflowBonus).toBe(5);
     expect(summary.totalScore).toBe(100);
     expect(summary.rank).toBe("Xuất sắc");
     expect(summary.pointsToExcellent).toBe(0);

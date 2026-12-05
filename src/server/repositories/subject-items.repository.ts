@@ -58,6 +58,8 @@ export function toSubjectItemDTO(row: SubjectItem): SubjectItemDTO {
     scoreValue: row.scoreValue,
     tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
     imagePath: resolveAssetServeUrl(row.assetKey),
+    assetMimeType: row.assetMimeType ?? null,
+    assetSizeBytes: row.assetSizeBytes ?? null,
     isPublic: row.isPublic,
     capturedAt: row.capturedAt.getTime(),
     createdAt: row.createdAt.getTime(),

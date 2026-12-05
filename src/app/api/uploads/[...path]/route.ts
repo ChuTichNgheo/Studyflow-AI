@@ -40,14 +40,21 @@ export async function GET(
     });
 
     const bodyBytes = new Uint8Array(asset.bytes);
+    const { searchParams } = new URL(request.url);
+    const forceDownload = searchParams.get("download") === "1";
+    const isPdf = asset.contentType === "application/pdf";
 
     const headers: Record<string, string> = {
       "Content-Type": asset.contentType,
       "Content-Length": String(bodyBytes.byteLength),
       "Cache-Control": "private, max-age=3600",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; sandbox",
-      "Content-Disposition": "inline",
+      "Content-Security-Policy": isPdf
+        ? "default-src 'none'; frame-ancestors 'self'; object-src 'self'"
+        : "default-src 'none'; sandbox",
+      "Content-Disposition": forceDownload
+        ? `attachment; filename="${isPdf ? "tai-lieu.pdf" : "minh-chung.webp"}"`
+        : "inline",
       "x-request-id": requestId,
     };
     if (asset.etag) {

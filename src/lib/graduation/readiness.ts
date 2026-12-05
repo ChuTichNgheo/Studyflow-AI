@@ -6,7 +6,10 @@
  *   Tin học MOS/IC3, GDQP, GDTC, Thực tập doanh nghiệp, Đồ án/Khóa luận tốt nghiệp).
  */
 
-import type { DrlSummary } from "@/lib/subjects/drl";
+import {
+  resolveLhuActivityPvcdPoints,
+  type DrlSummary,
+} from "@/lib/subjects/drl";
 import type { FourYearAcademicSummary } from "@/lib/subjects/gpa";
 
 export type MilestoneCategory =
@@ -150,37 +153,28 @@ export interface GraduationReadinessSummary {
 }
 
 /**
- * Quét điểm Phục vụ Cộng đồng (PVCĐ / CTXH) từ kho Hoạt động nếu người dùng lưu kèm điểm PVCĐ.
+ * Quét điểm Hoạt động Kết nối & Phục vụ Cộng đồng (KN-PVCĐ) từ toàn bộ kho Hoạt động LHU:
+ * - Tôn trọng điểm ghi rõ trong `scoreValue` / mô tả (VD: +10, +20 KN-PVCĐ).
+ * - Tự suy luận theo định mức LHU (+20đ hiến máu/khám sức khỏe/tình nguyện trực tiếp, +10đ tham dự/ngồi nghe).
  */
 export function extractCommunityServicePointsFromItems(
-  items: Array<{ title: string; scoreValue?: string | null; aiSummary?: string | null; note?: string | null }>
+  items: Array<{
+    title: string;
+    scoreValue?: string | null;
+    aiSummary?: string | null;
+    note?: string | null;
+  }>
 ): number {
   let sum = 0;
   for (const item of items) {
-    const raw = `${item.scoreValue ?? ""} ${item.title} ${item.aiSummary ?? ""} ${item.note ?? ""}`;
-    const normalized = raw
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/đ/g, "d");
-
-    const isCommunity =
-      normalized.includes("pvcd") ||
-      normalized.includes("phuc vu cong dong") ||
-      normalized.includes("ctxh") ||
-      normalized.includes("cong tac xa hoi");
-
-    if (!isCommunity) continue;
-
-    const explicit =
-      /(?:\+|cong\s*)?(\d+(?:[.,]\d+)?)\s*(?:diem\s*)?(?:pvcd|phuc vu cong dong|ctxh|ngay ctxh)/i.exec(
-        normalized
-      );
-    if (explicit) {
-      const val = Number(explicit[1].replace(",", "."));
-      if (Number.isFinite(val) && val > 0 && val <= 100) {
-        sum += val;
-      }
+    const resolved = resolveLhuActivityPvcdPoints({
+      scoreValue: item.scoreValue,
+      title: item.title,
+      summary: `${item.aiSummary ?? ""} ${item.note ?? ""}`,
+      fallbackToPreset: true,
+    });
+    if (resolved.points > 0) {
+      sum += resolved.points;
     }
   }
   return Math.round(sum * 10) / 10;

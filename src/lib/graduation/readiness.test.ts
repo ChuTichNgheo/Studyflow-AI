@@ -8,7 +8,7 @@ import {
 } from "./readiness";
 
 describe("Deterministic 4-Year Graduation Readiness & PVCD Engine (Phase 8C)", () => {
-  it("extracts community service (PVCD/CTXH) points from activity items accurately", () => {
+  it("extracts community service (KN-PVCĐ) points from all LHU activity items accurately", () => {
     const pts = extractCommunityServicePointsFromItems([
       {
         title: "Tiếp sức mùa thi LHU (+15 PVCĐ)",
@@ -19,12 +19,12 @@ describe("Deterministic 4-Year Graduation Readiness & PVCD Engine (Phase 8C)", (
         aiSummary: "Ghi nhận cộng 20 điểm phục vụ cộng đồng",
       },
       {
-        title: "Hội thảo AI (+5 ĐRL)",
-        scoreValue: "+5 ĐRL",
+        title: "Hội thảo AI (+10 KN-PVCĐ)",
+        scoreValue: "+10 KN-PVCĐ",
       },
     ]);
 
-    expect(pts).toBe(35);
+    expect(pts).toBe(45);
   });
 
   it("computes overall graduation readiness combining live GPA/Credits/DRL and PVCD + certificates", () => {
@@ -44,8 +44,15 @@ describe("Deterministic 4-Year Graduation Readiness & PVCD Engine (Phase 8C)", (
         id: "d1",
         title: "Hội thảo LHU",
         category: "bonus_point",
-        scoreValue: "+10 ĐRL",
+        scoreValue: "+10 KN-PVCĐ",
         imagePath: "/a.jpg",
+      },
+      {
+        id: "d2",
+        title: "Hiến máu nhân đạo LHU",
+        category: "bonus_point",
+        scoreValue: "+20 KN-PVCĐ",
+        imagePath: "/b.jpg",
       },
     ]);
 

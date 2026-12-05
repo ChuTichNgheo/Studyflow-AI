@@ -8,6 +8,8 @@ import {
   type ProcessedMediaResult,
 } from "@/lib/storage/media-processor";
 import {
+  MAX_UPLOAD_PDF_BYTES,
+  MAX_UPLOAD_RAW_BYTES,
   assertRawUploadSize,
   buildWorkspaceAssetKey,
   parseWorkspaceAssetKey,
@@ -94,12 +96,16 @@ export async function uploadWorkspaceMedia(
   }
 ): Promise<UploadedWorkspaceMedia> {
   let rawBytes: Uint8Array;
+  const allowedKinds = params.allowedKinds ?? ["image"];
+  const rawLimit = allowedKinds.includes("pdf")
+    ? MAX_UPLOAD_PDF_BYTES
+    : MAX_UPLOAD_RAW_BYTES;
 
   if (params.rawBytes) {
-    assertRawUploadSize(params.rawBytes.byteLength);
+    assertRawUploadSize(params.rawBytes.byteLength, rawLimit);
     rawBytes = params.rawBytes;
   } else if (params.file) {
-    assertRawUploadSize(params.file.size);
+    assertRawUploadSize(params.file.size, rawLimit);
     const arrayBuffer = await params.file.arrayBuffer();
     rawBytes = new Uint8Array(arrayBuffer);
   } else {
@@ -110,7 +116,7 @@ export async function uploadWorkspaceMedia(
   const processed: ProcessedMediaResult = await processAndOptimizeMedia(
     rawBytes,
     {
-      allowedKinds: params.allowedKinds ?? ["image"],
+      allowedKinds,
     }
   );
 
@@ -137,9 +143,14 @@ export async function uploadWorkspaceMedia(
     );
   }
 
+  const effectiveCategory: AssetCategory =
+    processed.kind === "pdf" && params.category === "subjects"
+      ? "documents"
+      : params.category;
+
   const assetKey = buildWorkspaceAssetKey(
     ctx.workspaceId,
-    params.category,
+    effectiveCategory,
     processed.ext
   );
 

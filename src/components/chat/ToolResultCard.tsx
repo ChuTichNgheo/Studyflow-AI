@@ -9,6 +9,7 @@ import {
   CalendarClock,
   CheckCircle2,
   ExternalLink,
+  FileText,
   Loader2,
   Maximize2,
   RefreshCw,
@@ -166,6 +167,9 @@ export function ToolResultCard({
 
   const savedImagePath =
     typeof data.imagePath === "string" ? data.imagePath : null;
+  const savedIsPdf =
+    data.assetMimeType === "application/pdf" ||
+    Boolean(savedImagePath?.toLowerCase().endsWith(".pdf"));
   const savedSubjectId =
     typeof data.subjectId === "string" ? data.subjectId : null;
   const savedSubjectName =
@@ -210,48 +214,76 @@ export function ToolResultCard({
 
       <p className="mt-1 text-slate-600 dark:text-slate-300">{result.summary}</p>
 
-      {/* Ảnh vừa lưu vào Kho môn học — bấm phóng to trực tiếp */}
+      {/* Ảnh hoặc tài liệu PDF vừa lưu vào Kho môn học */}
       {savedImagePath && (
         <div className="mt-2 flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-950">
-          <button
-            type="button"
-            onClick={() =>
-              onOpenLightbox?.({
-                imagePath: savedImagePath,
-                title: savedTitle,
-                subjectName: savedSubjectName,
-                subjectColor: savedSubjectColor,
-                scoreValue: savedScore,
-                aiSummary: savedSummary,
-              })
-            }
-            className="group relative h-14 w-14 shrink-0 overflow-hidden rounded-md"
-            title="Bấm để phóng to ảnh gốc"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={savedImagePath}
-              alt="Ảnh đã lưu"
-              className="h-full w-full object-cover"
-            />
-            <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-white opacity-0 transition group-hover:opacity-100">
-              <Maximize2 className="h-3.5 w-3.5" />
-            </span>
-          </button>
+          {savedIsPdf ? (
+            <a
+              href={savedImagePath}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-md border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-300"
+              title="Mở xem tài liệu PDF"
+            >
+              <FileText className="h-5 w-5" />
+              <span className="mt-0.5 font-mono text-[9px] font-extrabold">
+                PDF
+              </span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenLightbox?.({
+                  imagePath: savedImagePath,
+                  title: savedTitle,
+                  subjectName: savedSubjectName,
+                  subjectColor: savedSubjectColor,
+                  scoreValue: savedScore,
+                  aiSummary: savedSummary,
+                })
+              }
+              className="group relative h-14 w-14 shrink-0 overflow-hidden rounded-md"
+              title="Bấm để phóng to ảnh gốc"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={savedImagePath}
+                alt="Ảnh đã lưu"
+                className="h-full w-full object-cover"
+              />
+              <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-white opacity-0 transition group-hover:opacity-100">
+                <Maximize2 className="h-3.5 w-3.5" />
+              </span>
+            </button>
+          )}
           <div className="min-w-0 flex-1">
             <p className="line-clamp-2 text-[11px] text-slate-600 dark:text-slate-300">
               {savedSummary}
             </p>
-            {savedSubjectId && onOpenSubject && (
-              <button
-                type="button"
-                onClick={() => onOpenSubject(savedSubjectId)}
-                className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-violet-600 hover:underline dark:text-violet-400"
-              >
-                Mở môn {savedSubjectName}
-                <ExternalLink className="h-3 w-3" />
-              </button>
-            )}
+            <div className="mt-1 flex flex-wrap items-center gap-3">
+              {savedIsPdf && (
+                <a
+                  href={savedImagePath}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 hover:underline dark:text-rose-400"
+                >
+                  Xem PDF
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              {savedSubjectId && onOpenSubject && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSubject(savedSubjectId)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-600 hover:underline dark:text-violet-400"
+                >
+                  Mở môn {savedSubjectName}
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -259,36 +291,53 @@ export function ToolResultCard({
       {/* Kết quả tìm kiếm Kho ảnh bằng Voice/Chat — Bấm phóng to NGAY trong Chat! */}
       {matchedItems.length > 0 && (
         <div className="mt-2 space-y-1.5 border-t border-slate-200/80 pt-2 dark:border-slate-700/70">
-          {matchedItems.slice(0, 4).map((item) => (
+          {matchedItems.slice(0, 4).map((item) => {
+            const itemIsPdf = Boolean(
+              item.imagePath?.toLowerCase().endsWith(".pdf")
+            );
+            return (
             <div
               key={item.id}
               className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-700 dark:bg-slate-950"
             >
               {item.imagePath && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenLightbox?.({
-                      imagePath: item.imagePath!,
-                      title: item.title,
-                      subjectName: item.subjectName,
-                      scoreValue: item.scoreValue,
-                      aiSummary: item.aiSummary,
-                    })
-                  }
-                  className="group relative h-11 w-11 shrink-0 overflow-hidden rounded-md"
-                  title="Phóng to ảnh gốc"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={item.imagePath}
-                    alt={item.title}
-                    className="h-full w-full object-cover"
-                  />
-                  <span className="absolute inset-0 flex items-center justify-center bg-black/40 text-white opacity-0 transition group-hover:opacity-100">
-                    <Maximize2 className="h-3 w-3" />
-                  </span>
-                </button>
+                itemIsPdf ? (
+                  <a
+                    href={item.imagePath}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-md border border-rose-200 bg-rose-50 text-rose-600 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-300"
+                    title="Mở tài liệu PDF"
+                  >
+                    <FileText className="h-4 w-4" />
+                    <span className="font-mono text-[8px] font-extrabold">PDF</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenLightbox?.({
+                        imagePath: item.imagePath!,
+                        title: item.title,
+                        subjectName: item.subjectName,
+                        scoreValue: item.scoreValue,
+                        aiSummary: item.aiSummary,
+                      })
+                    }
+                    className="group relative h-11 w-11 shrink-0 overflow-hidden rounded-md"
+                    title="Phóng to ảnh gốc"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={item.imagePath}
+                      alt={item.title}
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/40 text-white opacity-0 transition group-hover:opacity-100">
+                      <Maximize2 className="h-3 w-3" />
+                    </span>
+                  </button>
+                )
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1">
@@ -305,25 +354,39 @@ export function ToolResultCard({
                   {item.subjectName} {item.date ? `· ${item.date}` : ""}
                 </p>
               </div>
-              {item.imagePath && onOpenLightbox && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenLightbox({
-                      imagePath: item.imagePath!,
-                      title: item.title,
-                      subjectName: item.subjectName,
-                      scoreValue: item.scoreValue,
-                      aiSummary: item.aiSummary,
-                    })
-                  }
-                  className="shrink-0 rounded-lg bg-violet-50 px-2 py-1 text-[10px] font-bold text-violet-700 hover:bg-violet-100 dark:bg-violet-950/60 dark:text-violet-300"
-                >
-                  Xem ảnh
-                </button>
+              {item.imagePath && (
+                itemIsPdf ? (
+                  <a
+                    href={item.imagePath}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="shrink-0 rounded-lg bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-300"
+                  >
+                    Mở PDF
+                  </a>
+                ) : (
+                  onOpenLightbox && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenLightbox({
+                          imagePath: item.imagePath!,
+                          title: item.title,
+                          subjectName: item.subjectName,
+                          scoreValue: item.scoreValue,
+                          aiSummary: item.aiSummary,
+                        })
+                      }
+                      className="shrink-0 rounded-lg bg-violet-50 px-2 py-1 text-[10px] font-bold text-violet-700 hover:bg-violet-100 dark:bg-violet-950/60 dark:text-violet-300"
+                    >
+                      Xem ảnh
+                    </button>
+                  )
+                )
               )}
             </div>
-          ))}
+          );
+          })}
         </div>
       )}
 

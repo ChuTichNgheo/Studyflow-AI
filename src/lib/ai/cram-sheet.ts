@@ -98,8 +98,8 @@ function buildFallbackCramSheet(
     title: `Đề cương ôn tập nhanh — ${subjectName}`,
     overview:
       items.length > 0
-        ? `Tổng hợp trọng tâm từ ${items.length} ảnh bảng, bài tập và minh chứng bạn đã lưu trong môn ${subjectName}.`
-        : `Đề cương khung cơ bản cho môn ${subjectName} (hãy chụp thêm ảnh bảng hoặc bài tập để AI tổng hợp sâu hơn!).`,
+        ? `Tổng hợp trọng tâm từ ${items.length} ảnh bảng, tài liệu PDF, bài tập và minh chứng bạn đã lưu trong môn ${subjectName}.`
+        : `Đề cương khung cơ bản cho môn ${subjectName} (hãy chụp ảnh bảng hoặc tải tài liệu PDF lên để AI tổng hợp sâu hơn!).`,
     keyFormulas: items.slice(0, 4).map((it) => ({
       name: it.title,
       content: it.aiSummary || it.note || "Xem chi tiết trong ảnh đã lưu",
@@ -184,15 +184,20 @@ export async function generateCramSheetForSubject(
     const vaultContext =
       items.length > 0
         ? items
-            .slice(0, 20)
-            .map(
-              (it, idx) =>
-                `${idx + 1}. [${it.category}] ${it.title}${
-                  it.scoreValue ? ` (Điểm: ${it.scoreValue})` : ""
-                }\n   - Tóm tắt AI từ ảnh/nội dung: ${it.aiSummary || "Không có"}\n   - Ghi chú SV: ${it.note || "Không có"}`
-            )
+            .slice(0, 24)
+            .map((it, idx) => {
+              const sourceKind =
+                it.assetMimeType === "application/pdf"
+                  ? "Tài liệu PDF"
+                  : it.assetKey
+                  ? "Ảnh minh chứng"
+                  : "Ghi chú";
+              return `${idx + 1}. [${sourceKind} · ${it.category}] ${it.title}${
+                it.scoreValue ? ` (Điểm: ${it.scoreValue})` : ""
+              }\n   - Tóm tắt AI từ ảnh/tài liệu: ${it.aiSummary || "Không có"}\n   - Ghi chú SV: ${it.note || "Không có"}`;
+            })
             .join("\n")
-        : "(Sinh viên chưa lưu ảnh bảng nào cho môn này — hãy tạo bộ đề cương khung súc tích theo tên môn học đại học tại Việt Nam.)";
+        : "(Sinh viên chưa lưu ảnh bảng hay tài liệu PDF nào cho môn này — hãy tạo bộ đề cương khung súc tích theo tên môn học đại học tại Việt Nam.)";
 
     const guarded = await runGuardedAiExecution(db, ctx, {
       actionType: "brief_generation",
@@ -215,11 +220,11 @@ Hãy tổng hợp **Đề cương ôn thi cô đọng (Cram Sheet)** bằng ti�
                 subject.notes ? ` (Ghi chú môn: ${subject.notes})` : ""
               }.
 
-Dữ liệu thật sinh viên đã chụp ảnh bảng, bài lên bảng lấy điểm cộng, bài tập và ghi chú trong suốt học kỳ:
+Dữ liệu thật sinh viên đã chụp ảnh bảng, tải tài liệu PDF (slide/giáo trình/đề cương), bài lên bảng lấy điểm cộng, bài tập và ghi chú trong suốt học kỳ:
 ${vaultContext}
 
 Yêu cầu:
-- Ưu tiên khai thác tối đa các nội dung/công thức/dạng bài có trong dữ liệu đã lưu ở trên (đặc biệt các mục \`bonus_point\` và \`board_note\` vì đó là bài giảng viên cho làm trực tiếp trên lớp!).
+- Ưu tiên khai thác tối đa các nội dung/công thức/dạng bài có trong dữ liệu đã lưu ở trên (đặc biệt các mục \`Tài liệu PDF\`, \`bonus_point\` và \`board_note\` vì đó là bài giảng và trọng tâm thi của giảng viên!).
 - Trình bày súc tích, dễ thuộc, có tính thực chiến cao để sinh viên đọc nhanh trước khi thi.`,
             }),
           {

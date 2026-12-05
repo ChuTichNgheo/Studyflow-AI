@@ -9,6 +9,9 @@ import {
   CalendarPlus,
   Camera,
   ChevronRight,
+  Download,
+  ExternalLink,
+  Eye,
   FileText,
   FlaskConical,
   FolderOpen,
@@ -25,6 +28,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { LhuSmartImportModal } from "@/components/lhu/LhuSmartImportModal";
+import { CameraCaptureModal } from "@/components/media/CameraCaptureModal";
 import { usePersona } from "@/components/persona/PersonaProvider";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ProgressiveBlur } from "@/components/ui/ProgressiveBlur";
@@ -170,7 +175,7 @@ export function SubjectsWorkspace({
   const [finalScoreInput, setFinalScoreInput] = useState("");
   const [savingFinalScore, setSavingFinalScore] = useState(false);
 
-  // Modal thêm ảnh / ghi chú trực tiếp vào môn đang mở
+  // Modal thêm ảnh / tài liệu PDF / ghi chú trực tiếp vào môn đang mở
   const [addItemOpen, setAddItemOpen] = useState(false);
   const [itemFile, setItemFile] = useState<File | null>(null);
   const [itemPreviewUrl, setItemPreviewUrl] = useState<string | null>(null);
@@ -179,6 +184,13 @@ export function SubjectsWorkspace({
   const [itemScore, setItemScore] = useState("");
   const [itemNote, setItemNote] = useState("");
   const [savingItem, setSavingItem] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [lhuImportOpen, setLhuImportOpen] = useState(false);
+  const [pdfPreviewItem, setPdfPreviewItem] = useState<{
+    url: string;
+    title: string;
+    subjectName: string;
+  } | null>(null);
 
   // Modal AI Cram Sheet (Đề cương ôn thi 1 chạm)
   const [cramOpen, setCramOpen] = useState(false);
@@ -201,6 +213,7 @@ export function SubjectsWorkspace({
     setEditSubjectOpen(false)
   );
   useEscapeKey(addItemOpen && !savingItem, () => setAddItemOpen(false));
+  useEscapeKey(Boolean(pdfPreviewItem), () => setPdfPreviewItem(null));
 
   const handleOpenCramSheet = async (subjectId: string) => {
     setCramOpen(true);
@@ -592,15 +605,41 @@ export function SubjectsWorkspace({
     setAddItemOpen(true);
   };
 
-  const handlePickItemImage = (e: ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    if (f.size > 5 * 1024 * 1024) {
-      onNotifyToast("Ảnh quá lớn (tối đa 5MB). Vui lòng chọn ảnh nhẹ hơn.");
+  const attachSelectedItemFile = (f: File) => {
+    const isPdf =
+      f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
+    const isImage = f.type.startsWith("image/");
+    if (!isImage && !isPdf) {
+      onNotifyToast("Chỉ hỗ trợ ảnh (PNG, JPG, WEBP) hoặc tài liệu PDF.");
+      return;
+    }
+    const maxBytes = isPdf ? 15 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (f.size > maxBytes) {
+      onNotifyToast(
+        isPdf
+          ? "Tài liệu PDF quá lớn (tối đa 15MB). Vui lòng chọn tệp nhẹ hơn."
+          : "Ảnh quá lớn (tối đa 5MB). Vui lòng chọn ảnh nhẹ hơn."
+      );
       return;
     }
     setItemFile(f);
-    setItemPreviewUrl(URL.createObjectURL(f));
+    setItemPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return isImage ? URL.createObjectURL(f) : null;
+    });
+    if (isPdf && itemCategory === "bonus_point") {
+      setItemCategory("resource");
+    }
+    if (isPdf && !itemTitle.trim()) {
+      setItemTitle(f.name.replace(/\.pdf$/i, "").slice(0, 120));
+    }
+  };
+
+  const handlePickItemImage = (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    attachSelectedItemFile(f);
   };
 
   const handleSaveItem = async (e: FormEvent) => {
@@ -646,10 +685,17 @@ export function SubjectsWorkspace({
       } else {
         await onRefreshSubjects();
       }
+      const savedIsPdf = Boolean(
+        itemFile &&
+          (itemFile.type === "application/pdf" ||
+            itemFile.name.toLowerCase().endsWith(".pdf"))
+      );
       setAddItemOpen(false);
       onNotifyToast(
         itemFile
-          ? `Đã lưu ảnh vào môn ${selectedSubject.name}!`
+          ? savedIsPdf
+            ? `Đã tải tài liệu PDF vào môn ${selectedSubject.name}!`
+            : `Đã lưu ảnh vào môn ${selectedSubject.name}!`
           : `Đã lưu ghi chú vào môn ${selectedSubject.name}!`
       );
     } catch (err) {
@@ -693,13 +739,67 @@ export function SubjectsWorkspace({
     const meta = CATEGORY_META[item.category];
     const Icon = meta.icon;
     const dateInfo = toVNDateParts(item.capturedAt);
+    const isPdfAsset =
+      item.assetMimeType === "application/pdf" ||
+      Boolean(item.imagePath?.toLowerCase().endsWith(".pdf"));
+    const sizeLabel =
+      typeof item.assetSizeBytes === "number" && item.assetSizeBytes > 0
+        ? item.assetSizeBytes >= 1024 * 1024
+          ? `${(item.assetSizeBytes / (1024 * 1024)).toFixed(1)} MB`
+          : `${Math.max(1, Math.round(item.assetSizeBytes / 1024))} KB`
+        : null;
 
     return (
       <article
         key={item.id}
         className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition hover:border-slate-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900"
       >
-        {item.imagePath && (
+        {item.imagePath && isPdfAsset ? (
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-br from-rose-50/90 via-white to-slate-50 px-3.5 py-3.5 dark:border-slate-800 dark:from-rose-950/35 dark:via-slate-900 dark:to-slate-950">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl border border-rose-200 bg-white text-rose-600 shadow-2xs dark:border-rose-900/70 dark:bg-rose-950/60 dark:text-rose-300">
+                <FileText className="h-5 w-5" />
+                <span className="font-mono text-[8px] font-extrabold tracking-wider">
+                  PDF
+                </span>
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                  Tài liệu môn học PDF
+                </p>
+                <p className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                  {sizeLabel ? `${sizeLabel} · ` : ""}
+                  {dateInfo.dateStr}
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setPdfPreviewItem({
+                    url: item.imagePath!,
+                    title: item.title,
+                    subjectName: subject.name,
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-700 transition hover:bg-rose-50 dark:border-rose-900 dark:bg-slate-900 dark:text-rose-300 dark:hover:bg-rose-950/60"
+                title="Xem trực tiếp tài liệu PDF"
+              >
+                <Eye className="h-3 w-3" />
+                Xem
+              </button>
+              <a
+                href={`${item.imagePath}?download=1`}
+                className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                title="Tải xuống PDF"
+                aria-label={`Tải xuống ${item.title}`}
+              >
+                <Download className="h-3 w-3" />
+              </a>
+            </div>
+          </div>
+        ) : item.imagePath ? (
           <button
             type="button"
             onClick={() =>
@@ -737,7 +837,7 @@ export function SubjectsWorkspace({
               </span>
             </div>
           </button>
-        )}
+        ) : null}
 
         <div className="flex flex-1 flex-col p-3.5">
           <div className="flex items-center justify-between gap-2">
@@ -826,7 +926,17 @@ export function SubjectsWorkspace({
                 {persona.subjects.sectionSubtitle}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {persona.modules.showGpaTracker && (
+                <button
+                  type="button"
+                  onClick={() => setLhuImportOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-700 hover:bg-teal-100 dark:border-teal-900 dark:bg-teal-950/60 dark:text-teal-300"
+                >
+                  <GraduationCap className="h-3.5 w-3.5" />
+                  Nhập bảng điểm ME
+                </button>
+              )}
               {persona.modules.showTimetableOcr && (
                 <button
                   type="button"
@@ -1268,6 +1378,72 @@ export function SubjectsWorkspace({
           </div>
         )}
 
+        <LhuSmartImportModal
+          open={lhuImportOpen}
+          onClose={() => setLhuImportOpen(false)}
+          defaultDataType="grades"
+          onImported={async (msg) => {
+            await onRefreshSubjects();
+            onNotifyToast(msg);
+          }}
+        />
+
+        {pdfPreviewItem && (
+          <div
+            onClick={() => setPdfPreviewItem(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-xs sm:p-5"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+                <div className="flex min-w-0 items-center gap-2">
+                  <FileText className="h-4.5 w-4.5 shrink-0 text-rose-600" />
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                      {pdfPreviewItem.title}
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {pdfPreviewItem.subjectName} · Tài liệu PDF
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <a
+                    href={pdfPreviewItem.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Mở tab mới
+                  </a>
+                  <a
+                    href={`${pdfPreviewItem.url}?download=1`}
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Tải PDF
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setPdfPreviewItem(null)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <iframe
+                src={pdfPreviewItem.url}
+                title={pdfPreviewItem.title}
+                className="h-full w-full flex-1 bg-slate-100 dark:bg-slate-950"
+              />
+            </div>
+          </div>
+        )}
+
         <ConfirmDialog
           open={Boolean(pendingDeleteItem)}
           title="Xóa mục đã lưu?"
@@ -1639,32 +1815,82 @@ export function SubjectsWorkspace({
                 </select>
               </label>
 
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4 text-center hover:border-violet-400 dark:border-slate-700 dark:bg-slate-800/40">
-                {itemPreviewUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={itemPreviewUrl}
-                    alt="Preview"
-                    className="max-h-36 rounded-lg object-contain"
-                  />
-                ) : (
-                  <>
-                    <ImageIcon className="mb-1.5 h-6 w-6 text-violet-500" />
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      Chọn ảnh chụp bảng / điểm cộng (tùy chọn)
-                    </span>
-                    <span className="mt-0.5 text-[11px] text-slate-400">
-                      PNG, JPG, WEBP tối đa 5MB · AI tự đọc nội dung &amp; tối ưu dung lượng ảnh
-                    </span>
-                  </>
+              <div className="space-y-2">
+                <span className="block font-semibold">
+                  Đính kèm Ảnh hoặc Tài liệu PDF (tùy chọn)
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCameraOpen(true)}
+                    className="flex flex-col items-center justify-center gap-1 rounded-xl border border-teal-200 bg-teal-50/70 px-2 py-2.5 text-center font-semibold text-teal-700 transition hover:bg-teal-100 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-300"
+                  >
+                    <Camera className="h-4 w-4" />
+                    <span className="text-[11px]">Chụp trực tiếp</span>
+                  </button>
+                  <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/70 px-2 py-2.5 text-center font-semibold text-blue-700 transition hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300">
+                    <ImageIcon className="h-4 w-4" />
+                    <span className="text-[11px]">Chọn ảnh</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePickItemImage}
+                      className="hidden"
+                    />
+                  </label>
+                  <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 px-2 py-2.5 text-center font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                    <FileText className="h-4 w-4" />
+                    <span className="text-[11px]">Tải PDF (≤15MB)</span>
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      onChange={handlePickItemImage}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {itemFile && (
+                  <div className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-950">
+                    {itemPreviewUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={itemPreviewUrl}
+                        alt="Preview"
+                        className="h-12 w-12 rounded-lg object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-950/70 dark:text-rose-300">
+                        <FileText className="h-5 w-5" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                        {itemFile.name}
+                      </p>
+                      <p className="font-mono text-[10px] text-slate-500">
+                        {itemFile.size >= 1024 * 1024
+                          ? `${(itemFile.size / (1024 * 1024)).toFixed(1)} MB`
+                          : `${Math.max(1, Math.round(itemFile.size / 1024))} KB`}{" "}
+                        · AI tự đọc &amp; tóm tắt nội dung
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setItemFile(null);
+                        setItemPreviewUrl((prev) => {
+                          if (prev) URL.revokeObjectURL(prev);
+                          return null;
+                        });
+                      }}
+                      className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
                 )}
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePickItemImage}
-                  className="hidden"
-                />
-              </label>
+              </div>
 
               <div className="grid grid-cols-3 gap-2.5">
                 <label className="col-span-2 block space-y-1">
@@ -1881,6 +2107,80 @@ export function SubjectsWorkspace({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      <LhuSmartImportModal
+        open={lhuImportOpen}
+        onClose={() => setLhuImportOpen(false)}
+        defaultDataType="grades"
+        onImported={async (msg) => {
+          await onRefreshSubjects();
+          onNotifyToast(msg);
+        }}
+      />
+
+      <CameraCaptureModal
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => attachSelectedItemFile(file)}
+        title={`Chụp minh chứng môn ${selectedSubject?.name ?? ""}`}
+      />
+
+      {/* Modal Xem trước tài liệu PDF */}
+      {pdfPreviewItem && (
+        <div
+          onClick={() => setPdfPreviewItem(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-xs sm:p-5"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+              <div className="flex min-w-0 items-center gap-2">
+                <FileText className="h-4.5 w-4.5 shrink-0 text-rose-600" />
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                    {pdfPreviewItem.title}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {pdfPreviewItem.subjectName} · Tài liệu PDF
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <a
+                  href={pdfPreviewItem.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Mở tab mới
+                </a>
+                <a
+                  href={`${pdfPreviewItem.url}?download=1`}
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Tải PDF
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPdfPreviewItem(null)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={pdfPreviewItem.url}
+              title={pdfPreviewItem.title}
+              className="h-full w-full flex-1 bg-slate-100 dark:bg-slate-950"
+            />
+          </div>
         </div>
       )}
 
